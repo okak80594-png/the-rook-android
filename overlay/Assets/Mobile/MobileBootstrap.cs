@@ -1,16 +1,28 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using ControlFreak2;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using ControlFreak2;
 
 // The Rook Android touch bootstrap: joystick, look trackpad, run, look behind,
 // interact, pause, item slots and USE (Mouse1). No shield/dash.
+// Also enforces low-cost rendering and repairs legacy TMP fonts at runtime.
 public class MobileBootstrap : MonoBehaviour
 {
     static MobileBootstrap instance;
     static GameObject persistentEventSystem;
+    static readonly Dictionary<Type, bool> postFxCache = new Dictionary<Type, bool>();
+    static bool nativeCaptured;
+    static int nativeWidth;
+    static int nativeHeight;
+    static TMP_FontAsset fallbackFont;
+    static bool fallbackTried;
 
     GameObject rig;
     GameObject panelGo;
@@ -22,10 +34,10 @@ public class MobileBootstrap : MonoBehaviour
     static void Init()
     {
         if (instance != null) return;
-        Application.targetFrameRate = 60;
-        Screen.sleepTimeout = SleepTimeout.NeverSleep;
         UnityEngine.Input.multiTouchEnabled = true;
         UnityEngine.Input.simulateMouseWithTouches = true;
+        Screen.sleepTimeout = SleepTimeout.NeverSleep;
+        ApplyLowQuality();
 
         var go = new GameObject("Rook MobileBootstrap");
         DontDestroyOnLoad(go);
@@ -35,6 +47,21 @@ public class MobileBootstrap : MonoBehaviour
         persistentEventSystem.AddComponent<EventSystem>();
         persistentEventSystem.AddComponent<StandaloneInputModule>();
         DontDestroyOnLoad(persistentEventSystem);
+    }
+
+    static void ApplyLowQuality()
+    {
+        QualitySettings.vSyncCount = 0;
+        QualitySettings.antiAliasing = 0;
+        QualitySettings.shadows = ShadowQuality.Disable;
+        QualitySettings.shadowDistance = 0f;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+        QualitySettings.pixelLightCount = 1;
+        QualitySettings.softParticles = false;
+        QualitySettings.realtimeReflectionProbes = false;
+        QualitySettings.lodBias = 0.25f;
+        QualitySettings.maximumLODLevel = 0;
+        Application.targetFrameRate = 60;
     }
 
     void Awake()
@@ -79,11 +106,19 @@ public class MobileBootstrap : MonoBehaviour
     void ApplyScene()
     {
         CleanupExtraEventSystems();
+        ApplyLowQuality();
+        ApplyResolution();
+        ApplyCameras();
+        ApplyPostFx();
+        ApplyRenderersAndLights();
+        ApplyFonts();
+
         gc = FindObjectOfType<GameControllerScript>();
         if (gc != null)
         {
             EnsureRig();
             if (rig != null) rig.SetActive(true);
+            OptimizeEnvironment();
         }
         else if (rig != null)
         {
@@ -91,24 +126,289 @@ public class MobileBootstrap : MonoBehaviour
         }
     }
 
+    static void ApplyResolution()
+    {
+        if (!nativeCaptured)
+        {
+            nativeWidth = Screen.width;
+            nativeHeight = Screen.height;
+            nativeCaptured = nativeWidth > 0 && nativeHeight > 0;
+        }
+        if (!nativeCaptured) return;
+        int w = Mathf.Max(480, Mathf.RoundToInt(nativeWidth * 0.72f));
+        int h = Mathf.Max(270, Mathf.RoundToInt(nativeHeight * 0.72f));
+        if (Screen.width != w || Screen.height != h)
+        {
+            Screen.SetResolution(w, h, true);
+        }
+    }
+
+    static void ApplyCameras()
+    {
+        var cams = FindObjectsOfType<Camera>(true);
+        for (int i = 0; i < cams.Length; i++)
+        {
+            var cam = cams[i];
+            if (cam == null) continue;
+            cam.allowHDR = false;
+            cam.allowMSAA = false;
+            cam.allowDynamicResolution = false;
+            cam.renderingPath = RenderingPath.Forward;
+            cam.depthTextureMode = DepthTextureMode.None;
+        }
+    }
+
+    static void ApplyPostFx()
+    {
+        int disabled = 0;
+        var all = FindObjectsOfType<MonoBehaviour>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            var mb = all[i];
+            if (mb == null || !mb.enabled) continue;
+            var t = mb.GetType();
+            bool bad;
+            if (!postFxCache.TryGetValue(t, out bad))
+            {
+                string n = t.Name;
+                bad = n == "DebugScript"
+                    || n.IndexOf("PostProcess", StringComparison.OrdinalIgnoreCase) >= 0
+                    || n.IndexOf("Bloom", StringComparison.OrdinalIgnoreCase) >= 0
+                    || n.IndexOf("Crumple", StringComparison.OrdinalIgnoreCase) >= 0
+                    || t.GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null;
+                postFxCache[t] = bad;
+            }
+            if (bad)
+            {
+                mb.enabled = false;
+                disabled++;
+            }
+        }
+        if (disabled > 0) Debug.Log("[Rook-Mobile] disabled post-fx/debug behaviours: " + disabled);
+    }
+
+    static void ApplyRenderersAndLights()
+    {
+        var lights = FindObjectsOfType<Light>(true);
+        for (int i = 0; i < lights.Length; i++)
+        {
+            var l = lights[i];
+            if (l == null) continue;
+            l.shadows = LightShadows.None;
+        }
+
+        var probes = FindObjectsOfType<ReflectionProbe>(true);
+        for (int i = 0; i < probes.Length; i++)
+        {
+            if (probes[i] != null) probes[i].enabled = false;
+        }
+        var probeGroups = FindObjectsOfType<LightProbeGroup>(true);
+        for (int i = 0; i < probeGroups.Length; i++)
+        {
+            if (probeGroups[i] != null) probeGroups[i].enabled = false;
+        }
+
+        RenderSettings.fog = false;
+        var renderers = FindObjectsOfType<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            var r = renderers[i];
+            if (r == null) continue;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+            r.allowOcclusionWhenDynamic = false;
+        }
+    }
+
+    static bool IsFontBroken(TMP_FontAsset fa)
+    {
+        if (fa == null) return true;
+        var chars = fa.characterTable;
+        if (chars == null || chars.Count == 0) return true;
+        var atlases = fa.atlasTextures;
+        if (atlases == null || atlases.Length == 0 || atlases[0] == null) return true;
+        return false;
+    }
+
+    static void AddFallbackFont(TMP_FontAsset fa, TMP_FontAsset fb)
+    {
+        if (fa == null || fb == null || fa == fb) return;
+        try
+        {
+            if (fa.fallbackFontAssetTable == null)
+                fa.fallbackFontAssetTable = new List<TMP_FontAsset>();
+            if (!fa.fallbackFontAssetTable.Contains(fb))
+                fa.fallbackFontAssetTable.Add(fb);
+        }
+        catch (Exception) { }
+    }
+
+    static void ApplyFonts()
+    {
+        if (!fallbackTried)
+        {
+            fallbackTried = true;
+            var f = Resources.Load<Font>("RookSans");
+            if (f != null)
+            {
+                try
+                {
+                    fallbackFont = TMP_FontAsset.CreateFontAsset(f);
+                    if (fallbackFont != null)
+                    {
+                        fallbackFont.name = "RookSans Fallback";
+                        fallbackFont.atlasPopulationMode = AtlasPopulationMode.Dynamic;
+                        DontDestroyOnLoad(fallbackFont);
+                        Debug.Log("[Rook-Mobile] dynamic fallback font ready");
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[Rook-Mobile] fallback font creation failed: " + e.Message);
+                }
+            }
+            else
+            {
+                Debug.LogWarning("[Rook-Mobile] Resources/RookSans.ttf missing");
+            }
+        }
+
+        var texts = FindObjectsOfType<TMP_Text>(true);
+        int repaired = 0;
+        for (int i = 0; i < texts.Length; i++)
+        {
+            var t = texts[i];
+            if (t == null) continue;
+            var fa = t.font;
+            if (fallbackFont != null && IsFontBroken(fa))
+            {
+                try
+                {
+                    t.font = fallbackFont;
+                    t.fontSharedMaterial = fallbackFont.material;
+                    t.ForceMeshUpdate();
+                    repaired++;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[Rook-Mobile] TMP fallback failed: " + e.Message);
+                }
+            }
+            else if (fallbackFont != null)
+            {
+                AddFallbackFont(fa, fallbackFont);
+                if (t.fontSharedMaterial == null && fa.material != null)
+                    t.fontSharedMaterial = fa.material;
+            }
+        }
+        if (repaired > 0) Debug.Log("[Rook-Mobile] TMP texts repaired with fallback: " + repaired);
+    }
+
+    static Transform FindGroupRoot(Transform t, Transform envRoot)
+    {
+        var chain = new List<Transform>();
+        var cur = t;
+        while (cur != null && cur != envRoot)
+        {
+            chain.Add(cur);
+            cur = cur.parent;
+        }
+        if (cur != envRoot || chain.Count == 0) return null;
+        if (chain.Count >= 3) return chain[chain.Count - 3];
+        if (chain.Count == 2) return chain[chain.Count - 2];
+        return chain[chain.Count - 1];
+    }
+
+    void OptimizeEnvironment()
+    {
+        var envGo = GameObject.Find("Environment");
+        if (envGo == null) return;
+        var envRoot = envGo.transform;
+
+        var groups = new Dictionary<Transform, List<MeshRenderer>>();
+        var allRenderers = envGo.GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < allRenderers.Length; i++)
+        {
+            var mr = allRenderers[i];
+            if (mr == null) continue;
+            var key = FindGroupRoot(mr.transform, envRoot);
+            if (key == null) continue;
+            List<MeshRenderer> list;
+            if (!groups.TryGetValue(key, out list))
+            {
+                list = new List<MeshRenderer>();
+                groups.Add(key, list);
+            }
+            list.Add(mr);
+        }
+
+        int combinedGroups = 0;
+        int combinedRenderers = 0;
+        foreach (var kv in groups)
+        {
+            var root = kv.Key;
+            var list = kv.Value;
+            if (root == null || list == null || list.Count < 2) continue;
+
+            var mbs = root.GetComponentsInChildren<MonoBehaviour>(true);
+            bool hasScript = false;
+            for (int i = 0; i < mbs.Length; i++)
+            {
+                if (mbs[i] != null) { hasScript = true; break; }
+            }
+            if (hasScript) continue;
+            if (root.GetComponentsInChildren<Animator>(true).Length > 0) continue;
+            if (root.GetComponentsInChildren<Rigidbody>(true).Length > 0) continue;
+            if (root.GetComponentsInChildren<Cloth>(true).Length > 0) continue;
+            if (root.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0) continue;
+            if (root.GetComponentsInChildren<ParticleSystem>(true).Length > 0) continue;
+
+            bool ok = true;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var mr = list[i];
+                if (mr == null || !mr.gameObject.activeInHierarchy || !mr.enabled) { ok = false; break; }
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) { ok = false; break; }
+                if (mr.sharedMaterials == null || mr.sharedMaterials.Length == 0) { ok = false; break; }
+            }
+            if (!ok) continue;
+
+            try
+            {
+                StaticBatchingUtility.Combine(root.gameObject);
+                combinedGroups++;
+                combinedRenderers += list.Count;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Rook-Mobile] batch skipped for " + root.name + ": " + e.Message);
+            }
+        }
+        if (combinedGroups > 0)
+            Debug.Log("[Rook-Mobile] static-batched groups=" + combinedGroups + " renderers=" + combinedRenderers);
+    }
+
     void EnsureRig()
     {
-        if (rig != null)
+        if (rig == null)
         {
-            if (!rig.activeSelf) rig.SetActive(true);
-            return;
+            var prefab = Resources.Load<GameObject>("CF2-Rig");
+            if (prefab == null)
+            {
+                Debug.LogError("[Rook-Mobile] Resources/CF2-Rig.prefab not found!");
+                return;
+            }
+            rig = Instantiate(prefab, transform);
+            rig.name = "CF2-Rig";
+            rig.transform.localPosition = Vector3.zero;
+            rig.transform.localRotation = Quaternion.identity;
+            rig.transform.localScale = Vector3.one;
         }
-        var prefab = Resources.Load<GameObject>("CF2-Rig");
-        if (prefab == null)
-        {
-            Debug.LogError("[Rook-Mobile] Resources/CF2-Rig.prefab not found!");
-            return;
-        }
-        rig = Instantiate(prefab, transform);
-        rig.name = "CF2-Rig";
-        rig.transform.localPosition = Vector3.zero;
-        rig.transform.localRotation = Quaternion.identity;
-        rig.transform.localScale = Vector3.one;
+        if (!rig.activeSelf) rig.SetActive(true);
 
         Transform canvasT = rig.transform.Find("CF2-Canvas");
         if (canvasT != null)
@@ -127,7 +427,7 @@ public class MobileBootstrap : MonoBehaviour
             {
                 scaler.enabled = true;
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(1280f, 720f);
+                scaler.referenceResolution = new Vector2(800f, 450f);
                 scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
                 scaler.matchWidthOrHeight = 1f;
                 scaler.referencePixelsPerUnit = 100f;
@@ -137,12 +437,15 @@ public class MobileBootstrap : MonoBehaviour
         Transform panelT = rig.transform.Find("CF2-Canvas/CF2-Panel");
         if (panelT != null)
         {
-            panelGo = panelT.gameObject;
+            if (panelGo != panelT.gameObject)
+            {
+                panelGo = panelT.gameObject;
+                panel = panelGo.GetComponent<TouchControlPanel>();
+                var addon = panelGo.GetComponent<TouchControlPanelUnityUiAddOn>();
+                if (addon != null) addon.enabled = false;
+                if (panel != null) panel.InvalidateHierarchy();
+            }
             panelGo.SetActive(true);
-            panel = panelGo.GetComponent<TouchControlPanel>();
-            var addon = panelGo.GetComponent<TouchControlPanelUnityUiAddOn>();
-            if (addon != null) addon.enabled = false;
-            if (panel != null) panel.InvalidateHierarchy();
         }
         else
         {
@@ -164,7 +467,7 @@ public class MobileBootstrap : MonoBehaviour
             Debug.LogError("[Rook-Mobile] Interaction button not found");
             return;
         }
-        CreateButton(interaction, "USE", new Vector2(-62.6f, 143f), new Vector2(75f, 75f), "Fire2");
+        CreateButton(interaction, "USE", new Vector2(-62.6f, 160f), new Vector2(95f, 95f), "Fire2");
         if (panel != null) panel.InvalidateHierarchy();
     }
 
@@ -208,7 +511,7 @@ public class MobileBootstrap : MonoBehaviour
         var text = labelGo.GetComponent<Text>();
         text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         text.text = labelText;
-        text.fontSize = 16;
+        text.fontSize = 22;
         text.fontStyle = FontStyle.Bold;
         text.alignment = TextAnchor.MiddleCenter;
         text.color = Color.white;
@@ -247,6 +550,7 @@ public class MobileBootstrap : MonoBehaviour
             bool show = gc != null;
             if (rig.activeSelf != show) rig.SetActive(show);
         }
+        if (Time.frameCount % 120 == 0) ApplyLowQuality();
         UnityEngine.Input.simulateMouseWithTouches = true;
         if (rig != null && rig.activeSelf && panel != null)
             FeedTouches();

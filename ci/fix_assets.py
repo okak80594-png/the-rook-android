@@ -1,0 +1,82 @@
+import os
+import re
+import shutil
+import sys
+
+DST = sys.argv[1]
+HERE = os.path.dirname(os.path.abspath(__file__))
+ASSETS = os.path.join(HERE, 'assets')
+
+
+def copy_asset(src_name, dst_rel):
+    src = os.path.join(ASSETS, src_name)
+    dst = os.path.join(DST, dst_rel)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(src, dst)
+    print('[fix_assets] copied', dst_rel, os.path.getsize(dst))
+
+
+# Upgraded TMP 3.x font assets (rebuilt from the HUSS project, GUIDs remapped
+# to the Rook project) so text no longer renders as white blocks.
+copy_asset('LiberationSans SDF.asset',
+           'Assets/Resources/fonts & materials/LiberationSans SDF.asset')
+copy_asset('LiberationSans SDF Material.mat',
+           'Assets/Material/LiberationSans SDF Material.mat')
+copy_asset('COMIC_Pro.asset', 'Assets/MonoBehaviour/COMIC_Pro.asset')
+copy_asset('COMIC_Pro Material.mat', 'Assets/Material/COMIC_Pro Material.mat')
+copy_asset('COMIC_Pro Atlas.png', 'Assets/Texture2D/COMIC_Pro Atlas.png')
+
+# Point the old 1.x COMIC references at the upgraded COMIC_Pro asset/material.
+old_font_guid = '1fc2a313911a22d42a51cc87a144d742'
+new_font_guid = 'bac1dccfe458fe948910e46eef3eb771'
+old_mat_guid = '1221cd2ac31911a41b628187f35d9a73'
+new_mat_guid = 'c12c3e663e2c9e94483cb4ece16bb8b7'
+replaced_files = 0
+replaced_refs = 0
+text_exts = ('.unity', '.prefab', '.asset', '.mat', '.controller', '.overrideController')
+for root, dirs, files in os.walk(os.path.join(DST, 'Assets')):
+    for name in files:
+        if not name.endswith(text_exts):
+            continue
+        p = os.path.join(root, name)
+        try:
+            s = open(p, encoding='utf-8', errors='ignore').read()
+        except Exception:
+            continue
+        if old_font_guid not in s and old_mat_guid not in s:
+            continue
+        n = s.count(old_font_guid) + s.count(old_mat_guid)
+        s = s.replace(old_font_guid, new_font_guid).replace(old_mat_guid, new_mat_guid)
+        open(p, 'w', encoding='utf-8').write(s)
+        replaced_files += 1
+        replaced_refs += n
+print('[fix_assets] remapped old COMIC refs files=%d refs=%d' % (replaced_files, replaced_refs))
+
+# Quality settings: kill MSAA / vsync / shadow distance, lowest Android tier.
+qpath = os.path.join(DST, 'ProjectSettings/QualitySettings.asset')
+q = open(qpath, encoding='utf-8').read()
+q2 = re.sub(r'(?m)^(\s*antiAliasing:) \d+', r'\1 0', q)
+q2 = re.sub(r'(?m)^(\s*vSyncCount:) \d+', r'\1 0', q2)
+q2 = re.sub(r'(?m)^(\s*shadowDistance:) [\d.]+', r'\1 0', q2)
+q2 = re.sub(r'(?m)^(\s*Android:) \d+', r'\1 0', q2)
+if q2 != q:
+    open(qpath, 'w', encoding='utf-8').write(q2)
+print('[fix_assets] QualitySettings patched AA/vSync/shadowDistance/Android tier')
+
+# Graphics tier settings: no HDR, low standard shader, no extra shadow/probe features.
+gpath = os.path.join(DST, 'ProjectSettings/GraphicsSettings.asset')
+g = open(gpath, encoding='utf-8').read()
+g2 = g
+for key, old, new in [
+    ('standardShaderQuality', '2', '0'),
+    ('hdrMode', '1', '0'),
+    ('useHDR', '1', '0'),
+    ('useCascadedShadowMaps', '1', '0'),
+    ('useReflectionProbeBoxProjection', '1', '0'),
+    ('useReflectionProbeBlending', '1', '0'),
+    ('useDetailNormalMap', '1', '0'),
+    ('enableLPPV', '1', '0'),
+]:
+    g2 = re.sub(r'(?m)^(\s*' + key + r': )' + old + r'\b', r'\g<1>' + new, g2)
+open(gpath, 'w', encoding='utf-8').write(g2)
+print('[fix_assets] GraphicsSettings tiers patched')

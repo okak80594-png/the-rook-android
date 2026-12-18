@@ -33,9 +33,13 @@ jobs:
           cat dl/rook_project.7z.part* > /tmp/rook_project.7z 2>/dev/null || cp dl/rook_project.7z /tmp/rook_project.7z
           ls -lh /tmp/rook_project.7z
           7z x /tmp/rook_project.7z -y > /dev/null
-          mkdir -p ExportedProject/Assets/Editor
+          mkdir -p ExportedProject/Assets/Editor ExportedProject/Assets/Mobile/Resources
           cp ci/RookBuild.cs ExportedProject/Assets/Editor/RookBuild.cs
           cp ci/Unity.TextMeshPro.dll ExportedProject/Assets/Plugins/Unity.TextMeshPro.dll
+          cp overlay/Assets/Mobile/MobileBootstrap.cs ExportedProject/Assets/Mobile/MobileBootstrap.cs
+          cp overlay/Assets/Mobile/Resources/RookSans.ttf ExportedProject/Assets/Mobile/Resources/RookSans.ttf
+          cp overlay/Assets/Mobile/Resources/RookSans.ttf.meta ExportedProject/Assets/Mobile/Resources/RookSans.ttf.meta
+          python3 ci/fix_assets.py ExportedProject
           ls -la ExportedProject | head -20
 
       - name: Cache Unity Library
