@@ -19,6 +19,8 @@ for root, dirs, files in os.walk(script_dir):
     for name in sorted(files):
         if not name.endswith('.cs'):
             continue
+        if 'TMPro/Examples' in root.replace(os.sep, '/'):
+            continue
         p = os.path.join(root, name)
         s = open(p, encoding='utf-8-sig').read()
         new, n = pat.subn('ControlFreak2.CF2Input.', s)
