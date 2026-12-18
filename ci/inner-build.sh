@@ -20,10 +20,14 @@ if ! grep -qE 'Activation processed successfully|Serial number assigned to|ASSIG
 fi
 echo "=== ACTIVATION OK"
 echo "=== BUILD"
+if ! command -v xvfb-run >/dev/null 2>&1; then
+  echo "=== INSTALL XVFB"
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth || true
+fi
 RC=1
 for attempt in 1 2 3 4 5; do
   BLOG=$(mktemp)
-  unity-editor -nographics -quit -batchmode -accept-apiupdate -logFile /dev/stdout \
+  xvfb-run -a -s "-screen 0 1280x1024x24" unity-editor -nographics -quit -batchmode -accept-apiupdate -logFile /dev/stdout \
     -projectPath "$PROJECT" -buildTarget Android -executeMethod RookBuild.PerformBuild 2>&1 | tee "$BLOG"
   RC=${PIPESTATUS[0]}
   echo "=== BUILD ATTEMPT $attempt EXIT $RC"
