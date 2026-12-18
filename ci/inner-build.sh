@@ -20,6 +20,9 @@ if ! grep -qE 'Activation processed successfully|Serial number assigned to|ASSIG
 fi
 echo "=== ACTIVATION OK"
 echo "=== BUILD"
+# Rook export references an invalid default cursor texture; use Unity default.
+sed -i -E 's/^  defaultCursor: .*/  defaultCursor: {fileID: 0}/' "$PROJECT/ProjectSettings/ProjectSettings.asset"
+grep -n 'defaultCursor' "$PROJECT/ProjectSettings/ProjectSettings.asset" || true
 if ! command -v xvfb-run >/dev/null 2>&1; then
   echo "=== INSTALL XVFB"
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth || true
