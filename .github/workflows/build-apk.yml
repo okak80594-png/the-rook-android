@@ -35,6 +35,7 @@ jobs:
           7z x /tmp/rook_project.7z -y > /dev/null
           mkdir -p ExportedProject/Assets/Editor
           cp ci/RookBuild.cs ExportedProject/Assets/Editor/RookBuild.cs
+          cp ci/Unity.TextMeshPro.dll ExportedProject/Assets/Plugins/Unity.TextMeshPro.dll
           ls -la ExportedProject | head -20
 
       - name: Cache Unity Library
