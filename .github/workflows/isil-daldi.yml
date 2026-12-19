@@ -1,0 +1,69 @@
+name: Daldi ISIL dump
+
+on:
+  push:
+    branches: [daldi-isil]
+  workflow_dispatch:
+
+jobs:
+  isil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: helper
+      - name: Checkout Cpp2IL fork
+        uses: actions/checkout@v4
+        with:
+          repository: xAstroBoy/Cpp2IL
+          ref: main
+          path: fork
+      - name: Use nuget.org
+        run: |
+          cd fork
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Patch ISIL output to game assemblies only
+        run: python3 helper/ci/patch_isil.py fork/Cpp2IL.Core/OutputFormats/IsilDumpOutputFormat.cs
+      - name: Build Cpp2IL for linux-x64
+        run: dotnet publish fork/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+      - name: Download Daldi inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/game
+          gh release download project --repo "$GITHUB_REPOSITORY" --pattern daldi_game.zip --dir /tmp/dl
+          unzip -q /tmp/dl/daldi_game.zip -d /tmp/game
+      - name: Run Cpp2IL ISIL dump
+        run: |
+          BIN=$(find fork/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -name Cpp2IL -type f | head -1)
+          chmod +x "$BIN"
+          mkdir -p out
+          timeout 3600 "$BIN" --game-path /tmp/game/daldiDemo105 --output-as isil --output-to "$PWD/out" --low-memory-mode 2>&1 | tee isil.log
+          du -sh out
+          find out -maxdepth 2 -type d | head -20
+          zip -q -r /tmp/daldi_isil.zip out
+          ls -lh /tmp/daldi_isil.zip
+      - name: Upload ISIL artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-isil
+          path: /tmp/daldi_isil.zip
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-isil-log
+          path: isil.log
+          retention-days: 7
+          if-no-files-found: ignore
