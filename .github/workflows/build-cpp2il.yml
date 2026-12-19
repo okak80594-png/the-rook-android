@@ -1,19 +1,26 @@
-name: Build Cpp2IL fork
+name: Recover Event Madness C# with Cpp2IL
 on:
   push:
     branches: [cpp2il-build]
   workflow_dispatch:
 jobs:
-  build:
+  recover:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: helper
       - name: Checkout Cpp2IL fork
         uses: actions/checkout@v4
         with:
           repository: xAstroBoy/Cpp2IL
           ref: main
+          path: fork
       - name: Use nuget.org
         run: |
+          cd fork
           cat > nuget.config <<'XML'
           <?xml version="1.0" encoding="utf-8"?>
           <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
@@ -22,30 +29,26 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Patch recovery to game assemblies only
+        run: python3 helper/ci/patch_cpp2il.py fork/Cpp2IL.Core/OutputFormats/AsmResolverDllOutputFormatIlRecovery.cs
+      - name: Build Cpp2IL for linux-x64
+        run: dotnet publish fork/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+      - name: Download recovery inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY2'
-          p='Cpp2IL.Core/OutputFormats/AsmResolverDllOutputFormatIlRecovery.cs'
-          s=open(p).read()
-          old='''    protected override void FillMethodBody(MethodDefinition methodDefinition, MethodAnalysisContext methodContext)
-    {
-        if (!methodDefinition.IsManagedMethodWithBody())
-            return;
-'''
-          new='''    protected override void FillMethodBody(MethodDefinition methodDefinition, MethodAnalysisContext methodContext)
-    {
-        if (!methodDefinition.IsManagedMethodWithBody())
-            return;
-        var asmName = methodContext.DeclaringType.DeclaringAssembly.Name;
-        if (asmName != "Assembly-CSharp" && asmName != "Assembly-CSharp-firstpass")
-            return;
-'''
-          assert old in s, 'pattern missing'
-          open(p,'w').write(s.replace(old,new,1))
-          PY2
-      - name: Publish linux-arm64
-        run: dotnet publish Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-arm64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
-      - name: Upload
+          mkdir -p game out dl
+          gh release download project --repo "$GITHUB_REPOSITORY" --pattern em_recovery_inputs.zip --dir dl
+          unzip -q dl/em_recovery_inputs.zip -d game
+          ls -lh game "game/Event Madness_Data" "game/Event Madness_Data/il2cpp_data/Metadata"
+      - name: Run Cpp2IL IL recovery
+        run: |
+          BIN=$(find fork/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -name Cpp2IL -type f | head -1)
+          chmod +x "$BIN"
+          "$BIN" --game-path "$PWD/game" --output-as dll_il_recovery --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
+          ls -lh out
+      - name: Upload recovered DLLs
         uses: actions/upload-artifact@v4
         with:
-          name: cpp2il-linux-arm64-fast
-          path: Cpp2IL/bin/Release/net10.0/linux-arm64/publish/Cpp2IL
+          name: em-recovered-dlls
+          path: out/**
+          if-no-files-found: error
