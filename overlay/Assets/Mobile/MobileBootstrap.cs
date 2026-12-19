@@ -51,8 +51,8 @@ public class MobileBootstrap : MonoBehaviour
     float adaptTimer;
     float screenCheckTimer;
     float refreshHz = 90f;
-    static float resScale = 0.55f;
-    const float MinResScale = 0.35f;
+    static float resScale = 0.8f;
+    const float MinResScale = 0.55f;
     const int TargetFps = 90;
 
     RenderTexture scaledRT;
@@ -182,7 +182,7 @@ public class MobileBootstrap : MonoBehaviour
         {
             rig.SetActive(false);
         }
-        ReleaseDisplay();
+        ApplyDisplay();
         UpdateItemIcon();
     }
 
@@ -930,7 +930,8 @@ public class MobileBootstrap : MonoBehaviour
                 hudMs = 1000f * hudAccum / hudFrames;
                 hudAccum = 0f;
                 hudFrames = 0;
-                hudLabel = string.Format("FPS {0:0} | {1:0.0}ms | {2}x{3} | {4:0}Hz", hudFps, hudMs, Screen.width, Screen.height, refreshHz);
+                string rtInfo = scaledRT != null ? (scaledRT.width + "x" + scaledRT.height) : (Screen.width + "x" + Screen.height);
+                hudLabel = string.Format("FPS {0:0} | {1:0.0}ms | {2} ({3:0}%) | {4:0}Hz", hudFps, hudMs, rtInfo, resScale * 100f, refreshHz);
             }
         }
         if (rig != null)
@@ -946,6 +947,38 @@ public class MobileBootstrap : MonoBehaviour
             ProcessTouchActions();
         }
 
+        screenCheckTimer += dt;
+        if (screenCheckTimer >= 0.5f)
+        {
+            screenCheckTimer = 0f;
+            if (Screen.width > 0 && Screen.height > 0 && (Screen.width != nativeWidth || Screen.height != nativeHeight))
+            {
+                nativeWidth = Screen.width;
+                nativeHeight = Screen.height;
+                nativeCaptured = true;
+                if (gc != null) ApplyDisplay();
+            }
+        }
+
+        adaptTimer += dt;
+        if (adaptTimer >= 2.5f)
+        {
+            adaptTimer = 0f;
+            AdaptResolution();
+        }
+    }
+
+    void AdaptResolution()
+    {
+        if (gc == null || scaledRT == null || Time.frameCount < 45 || hudFps <= 0f) return;
+        float cap = Mathf.Min(TargetFps, Mathf.Max(30f, refreshHz));
+        float threshold = cap * 0.88f;
+        if (hudFps < threshold && resScale > MinResScale + 0.001f)
+        {
+            resScale = Mathf.Max(MinResScale, resScale - 0.07f);
+            Debug.Log("[Rook-Mobile] fps " + hudFps.ToString("0.0") + " (cap " + cap.ToString("0") + "), render scale -> " + resScale.ToString("0.00"));
+            ApplyDisplay();
+        }
     }
 
     void OnGUI()
