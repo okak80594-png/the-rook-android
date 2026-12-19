@@ -1,0 +1,28 @@
+name: Build Cpp2IL fork
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Cpp2IL fork
+        uses: actions/checkout@v4
+        with:
+          repository: xAstroBoy/Cpp2IL
+          ref: main
+      - name: Use nuget.org
+        run: |
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish linux-arm64
+        run: dotnet publish Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-arm64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpp2il-linux-arm64
+          path: Cpp2IL/bin/Release/net10.0/linux-arm64/publish/Cpp2IL
