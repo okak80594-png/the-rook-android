@@ -1,0 +1,43 @@
+name: daldi url probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check urls
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, concurrent.futures, json
+          pkgs={'urp':'com.unity.render-pipelines.universal','core':'com.unity.render-pipelines.core','sg':'com.unity.shadergraph'}
+          vers=['14.0.12','14.0.11','14.0.10','14.0.9','14.0.8','14.0.7','14.0.6','15.0.1','13.1.9']
+          def chk(args):
+              short,name,v,hdr=args
+              url=f'https://packages.unity.com/{name}/-/{name}-{v}.tgz'
+              h={'User-Agent':'curl/8'}
+              if hdr: h['X-Unity-Version']='2022.3.17f1'
+              try:
+                  req=urllib.request.Request(url,method='HEAD',headers=h)
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      return f'{short} {v} hdr={hdr} {r.status} len={r.headers.get("Content-Length")}'
+              except urllib.error.HTTPError as e:
+                  return f'{short} {v} hdr={hdr} HTTP {e.code}'
+              except Exception as e:
+                  return f'{short} {v} hdr={hdr} ERR {e!r}'
+          jobs=[]
+          for short,name in pkgs.items():
+              for v in vers: jobs.append((short,name,v,v=='14.0.11'))
+              if False: pass
+          # also one with header for 14.0.11
+          with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+              for r in ex.map(chk,jobs): print(r,flush=True)
+          for short,name in pkgs.items():
+              try:
+                  req=urllib.request.Request('https://packages.unity.com/'+name,headers={'User-Agent':'curl/8','Accept':'application/json','X-Unity-Version':'2022.3.17f1'})
+                  d=json.load(urllib.request.urlopen(req,timeout=20))
+                  vs=list((d.get('versions') or {}).keys())
+                  v14=[v for v in vs if v.startswith('14.')]
+                  print('META',short,'total',len(vs),'latest',d.get('dist-tags',{}).get('latest'),'v14',sorted(v14)[-10:],'alltail',vs[-8:],flush=True)
+              except Exception as e:
+                  print('META',short,'ERR',repr(e),flush=True)
+          PY
