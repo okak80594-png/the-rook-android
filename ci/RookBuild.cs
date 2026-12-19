@@ -26,13 +26,14 @@ public static class RookBuild
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
 
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
+            PlayerSettings.Android.optimizedFramePacing = false;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
-            PlayerSettings.bundleVersion = "1.5.6";
-            PlayerSettings.Android.bundleVersionCode = 6;
+            PlayerSettings.bundleVersion = "1.5.7";
+            PlayerSettings.Android.bundleVersionCode = 7;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.therook");
             PlayerSettings.companyName = "Narezany";
             PlayerSettings.productName = "THE ROOK!!!";
@@ -79,12 +80,52 @@ public static class RookBuild
         }
     }
 
+    static void ConvertCubeColliders(UnityEngine.SceneManagement.Scene scene, string path)
+    {
+        // The exported school has ~2600 non-convex MeshColliders that all use the
+        // built-in 1x1x1 cube mesh. Replace them with equivalent BoxColliders:
+        // same collision shape, far cheaper broadphase/raycasts, no mesh cooking.
+        int converted = 0;
+        int skipped = 0;
+        foreach (var root in scene.GetRootGameObjects())
+        {
+            var cols = root.GetComponentsInChildren<MeshCollider>(true);
+            foreach (var mc in cols)
+            {
+                if (mc == null) continue;
+                if (mc.convex || mc.isTrigger) { skipped++; continue; }
+                var mesh = mc.sharedMesh;
+                if (mesh == null || mesh.name != "Cube") { skipped++; continue; }
+                if (Vector3.Distance(mesh.bounds.center, Vector3.zero) > 0.01f ||
+                    Vector3.Distance(mesh.bounds.size, Vector3.one) > 0.01f) { skipped++; continue; }
+                try
+                {
+                    var go = mc.gameObject;
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.center = Vector3.zero;
+                    bc.size = Vector3.one;
+                    bc.isTrigger = false;
+                    UnityEngine.Object.DestroyImmediate(mc);
+                    converted++;
+                }
+                catch (Exception) { skipped++; }
+            }
+        }
+        if (converted > 0)
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+            UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
+        }
+        Debug.Log("[RookBuild] cube MeshColliders -> BoxColliders: converted=" + converted + " skipped=" + skipped + " in " + path);
+    }
+
     static void MarkStaticForBatching(string[] scenes)
     {
         int totalMarked = 0;
         foreach (var path in scenes)
         {
             var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Single);
+            ConvertCubeColliders(scene, path);
             int marked = 0;
             int skipped = 0;
             foreach (var root in scene.GetRootGameObjects())

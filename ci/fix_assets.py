@@ -136,3 +136,126 @@ if os.path.isdir(scripts_dir):
         ray_hits += n
         print('[fix_assets] patched raycasts in', name, n)
 print('[fix_assets] raycast patch files=%d hits=%d' % (ray_files, ray_hits))
+
+# ---------------------------------------------------------------------------
+# Runtime CPU hot spots. These are invisible in play but cost real time on a
+# phone: the options screen wrote three PlayerPrefs every frame, the HUD
+# rebuilt two number strings per frame and simulated key input allocated a
+# List every frame. Patch the decompiled scripts at build time.
+perf_ok = 0
+perf_miss = []
+
+
+def patch_script(name, old, new, label):
+    global perf_ok
+    p = os.path.join(scripts_dir, name)
+    if not os.path.isfile(p):
+        perf_miss.append(label + ' (missing file)')
+        return
+    try:
+        src = open(p, encoding='utf-8', errors='ignore').read()
+    except Exception as e:
+        perf_miss.append(label + ' (' + str(e) + ')')
+        return
+    if old not in src:
+        perf_miss.append(label + ' (pattern not found)')
+        return
+    src = src.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(src)
+    perf_ok += 1
+    print('[fix_assets] perf patch:', label)
+
+
+opt_old = '''\tprivate void Update()
+\t{
+\t\tPlayerPrefs.SetFloat("MouseSensitivity", slider.value);
+\t\tif (rumble.isOn)
+\t\t{
+\t\t\tPlayerPrefs.SetInt("Rumble", 1);
+\t\t}
+\t\telse
+\t\t{
+\t\t\tPlayerPrefs.SetInt("Rumble", 0);
+\t\t}
+\t\tif (analog.isOn)
+\t\t{
+\t\t\tPlayerPrefs.SetInt("AnalogMove", 1);
+\t\t}
+\t\telse
+\t\t{
+\t\t\tPlayerPrefs.SetInt("AnalogMove", 0);
+\t\t}
+\t}'''
+opt_new = '''\tprivate float lastSensitivity = float.NaN;
+
+\tprivate int lastRumble = -1;
+
+\tprivate int lastAnalog = -1;
+
+\tprivate void Update()
+\t{
+\t\tfloat sensitivity = ((slider != null) ? slider.value : 0f);
+\t\tif (sensitivity != lastSensitivity)
+\t\t{
+\t\t\tlastSensitivity = sensitivity;
+\t\t\tPlayerPrefs.SetFloat("MouseSensitivity", sensitivity);
+\t\t}
+\t\tint rumbleValue = ((rumble != null && rumble.isOn) ? 1 : 0);
+\t\tif (rumbleValue != lastRumble)
+\t\t{
+\t\t\tlastRumble = rumbleValue;
+\t\t\tPlayerPrefs.SetInt("Rumble", rumbleValue);
+\t\t}
+\t\tint analogValue = ((analog != null && analog.isOn) ? 1 : 0);
+\t\tif (analogValue != lastAnalog)
+\t\t{
+\t\t\tlastAnalog = analogValue;
+\t\t\tPlayerPrefs.SetInt("AnalogMove", analogValue);
+\t\t}
+\t}'''
+patch_script('OptionsManager.cs', opt_old, opt_new, 'OptionsManager PlayerPrefs throttle')
+
+elo_anchor = '''\tprivate void Update()
+\t{
+\t\trookaldiHpBar.value = rookaldiHp;'''
+elo_anchor_new = '''\tprivate int lastEloShown = int.MinValue;
+
+\tprivate void Update()
+\t{
+\t\trookaldiHpBar.value = rookaldiHp;'''
+patch_script('GameControllerScript.cs', elo_anchor, elo_anchor_new, 'GameController elo cache field')
+
+elo_old = '''\t\teloCounter.text = Mathf.Round(elo).ToString();
+\t\teloCounter2.text = Mathf.Round(elo).ToString();'''
+elo_new = '''\t\tint eloRounded = Mathf.RoundToInt(elo);
+\t\tif (eloRounded != lastEloShown)
+\t\t{
+\t\t\tlastEloShown = eloRounded;
+\t\t\tstring eloText = eloRounded.ToString();
+\t\t\tif (eloCounter != null)
+\t\t\t{
+\t\t\t\teloCounter.text = eloText;
+\t\t\t}
+\t\t\tif (eloCounter2 != null)
+\t\t\t{
+\t\t\t\teloCounter2.text = eloText;
+\t\t\t}
+\t\t}'''
+patch_script('GameControllerScript.cs', elo_old, elo_new, 'GameController elo text cache')
+
+input_field_old = '\tprivate Dictionary<KeyCode, SimulatedKeyState> simulatedKeys = new Dictionary<KeyCode, SimulatedKeyState>();'
+input_field_new = input_field_old + '\n\n\tprivate readonly List<KeyCode> simulatedKeyBuffer = new List<KeyCode>();'
+patch_script('InputManager.cs', input_field_old, input_field_new, 'InputManager key buffer field')
+
+input_old = '''\t\tforeach (KeyCode item in new List<KeyCode>(simulatedKeys.Keys))
+\t\t{
+\t\t\tSimulatedKeyState value = simulatedKeys[item];'''
+input_new = '''\t\tsimulatedKeyBuffer.Clear();
+\t\tsimulatedKeyBuffer.AddRange(simulatedKeys.Keys);
+\t\tfor (int i = 0; i < simulatedKeyBuffer.Count; i++)
+\t\t{
+\t\t\tKeyCode item = simulatedKeyBuffer[i];
+\t\t\tSimulatedKeyState value = simulatedKeys[item];'''
+patch_script('InputManager.cs', input_old, input_new, 'InputManager key buffer loop')
+
+print('[fix_assets] perf patches applied=%d missed=%d %s' % (perf_ok, len(perf_miss), perf_miss))

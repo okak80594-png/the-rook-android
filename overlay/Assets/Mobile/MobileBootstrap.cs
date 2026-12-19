@@ -109,14 +109,19 @@ public class MobileBootstrap : MonoBehaviour
         QualitySettings.antiAliasing = 0;
         QualitySettings.shadows = ShadowQuality.Disable;
         QualitySettings.shadowDistance = 0f;
-        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+        QualitySettings.masterTextureLimit = 0;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
         QualitySettings.pixelLightCount = 1;
         QualitySettings.softParticles = false;
         QualitySettings.realtimeReflectionProbes = false;
-        QualitySettings.lodBias = 0.25f;
+        QualitySettings.lodBias = 1f;
         QualitySettings.maximumLODLevel = 0;
         RenderSettings.fog = false;
         Application.targetFrameRate = TargetFps;
+        Physics.autoSyncTransforms = false;
+        Physics.reuseCollisionCallbacks = true;
+        Time.fixedDeltaTime = 0.0333333f;
+        Time.maximumDeltaTime = 0.1f;
     }
 
     void Awake()
@@ -132,6 +137,26 @@ public class MobileBootstrap : MonoBehaviour
     void Start()
     {
         StartCoroutine(DeferredApply());
+    }
+
+    void OnApplicationFocus(bool hasFocus)
+    {
+        if (hasFocus)
+        {
+            ApplyLowQuality();
+            refreshRequested = false;
+            RequestMaxRefreshRate();
+        }
+    }
+
+    void OnApplicationPause(bool paused)
+    {
+        if (!paused)
+        {
+            ApplyLowQuality();
+            refreshRequested = false;
+            RequestMaxRefreshRate();
+        }
     }
 
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -163,7 +188,11 @@ public class MobileBootstrap : MonoBehaviour
         CleanupExtraEventSystems();
         ApplyLowQuality();
         CaptureRefreshRate();
+        RequestMaxRefreshRate();
         CaptureScreen();
+        var canvases = FindObjectsOfType<Canvas>(true);
+        for (int i = 0; i < canvases.Length; i++)
+            if (canvases[i] != null) canvases[i].pixelPerfect = false;
         gc = FindObjectOfType<GameControllerScript>();
         ApplyCameras();
         ApplyPostFx();
@@ -179,7 +208,7 @@ public class MobileBootstrap : MonoBehaviour
         {
             rig.SetActive(false);
         }
-        ApplyDisplay();
+        ReleaseDisplay();
         UpdateItemIcon();
     }
 
@@ -201,6 +230,61 @@ public class MobileBootstrap : MonoBehaviour
             if (hz > 1.0 && hz < 240.0) refreshHz = (float)hz;
         }
         catch (Exception) { }
+    }
+
+    static bool refreshRequested;
+    static int refreshAttempts;
+
+    static void RequestMaxRefreshRate()
+    {
+        if (refreshRequested) return;
+        if (Application.platform != RuntimePlatform.Android) { refreshRequested = true; return; }
+        try
+        {
+            var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+            if (activity == null) return;
+            var window = activity.Call<AndroidJavaObject>("getWindow");
+            var attrs = window.Call<AndroidJavaObject>("getAttributes");
+            var wm = activity.Call<AndroidJavaObject>("getWindowManager");
+            var display = wm.Call<AndroidJavaObject>("getDefaultDisplay");
+            var modes = display.Call<AndroidJavaObject[]>("getSupportedModes");
+            if (modes == null || modes.Length == 0) return;
+            int dw = display.Call<int>("getWidth");
+            int dh = display.Call<int>("getHeight");
+            int bestId = -1;
+            float bestHz = 0f;
+            bool bestNative = false;
+            for (int i = 0; i < modes.Length; i++)
+            {
+                var m = modes[i];
+                if (m == null) continue;
+                float hz = m.Call<float>("getRefreshRate");
+                int mw = m.Call<int>("getPhysicalWidth");
+                int mh = m.Call<int>("getPhysicalHeight");
+                bool native = (mw == dw && mh == dh) || (mw == dh && mh == dw);
+                if (bestId < 0 || (native && !bestNative) || (native == bestNative && hz > bestHz + 0.05f))
+                {
+                    bestId = m.Call<int>("getModeId");
+                    bestHz = hz;
+                    bestNative = native;
+                }
+            }
+            if (bestId >= 0)
+            {
+                attrs.Set("preferredDisplayModeId", bestId);
+                window.Call("setAttributes", attrs);
+                Debug.Log("[Rook-Mobile] display mode requested id=" + bestId + " hz=" + bestHz.ToString("0.0") + " native=" + bestNative);
+                refreshRequested = true;
+            }
+        }
+        catch (Exception e)
+        {
+            refreshAttempts++;
+            if (refreshAttempts <= 3)
+                Debug.LogWarning("[Rook-Mobile] refresh request failed: " + e.Message);
+            if (refreshAttempts >= 12) refreshRequested = true;
+        }
     }
 
     void EnsureDisplayCanvas()
@@ -340,6 +424,8 @@ public class MobileBootstrap : MonoBehaviour
             {
                 string n = t.Name;
                 bad = n == "DebugScript"
+                    || n == "ClickIndicator"
+                    || n == "CursorControllerScript"
                     || n.IndexOf("PostProcess", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("Bloom", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("Crumple", StringComparison.OrdinalIgnoreCase) >= 0
@@ -589,13 +675,14 @@ public class MobileBootstrap : MonoBehaviour
             {
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 canvas.sortingOrder = 100;
+                canvas.pixelPerfect = false;
             }
             var scaler = canvasT.GetComponent<CanvasScaler>();
             if (scaler != null)
             {
                 scaler.enabled = true;
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(800f, 450f);
+                scaler.referenceResolution = new Vector2(480f, 270f);
                 scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
                 scaler.matchWidthOrHeight = 1f;
                 scaler.referencePixelsPerUnit = 100f;
@@ -925,8 +1012,7 @@ public class MobileBootstrap : MonoBehaviour
                 hudMs = 1000f * hudAccum / hudFrames;
                 hudAccum = 0f;
                 hudFrames = 0;
-                string rtInfo = scaledRT != null ? (scaledRT.width + "x" + scaledRT.height) : (Screen.width + "x" + Screen.height);
-                hudLabel = string.Format("FPS {0:0} | {1:0.0}ms | {2} ({3:0}%) | {4:0}Hz", hudFps, hudMs, rtInfo, resScale * 100f, refreshHz);
+                hudLabel = string.Format("FPS {0:0} | {1:0.0}ms | {2}x{3} | {4:0}Hz", hudFps, hudMs, Screen.width, Screen.height, refreshHz);
             }
         }
         if (rig != null)
@@ -934,7 +1020,7 @@ public class MobileBootstrap : MonoBehaviour
             bool show = gc != null;
             if (rig.activeSelf != show) rig.SetActive(show);
         }
-        if (Time.frameCount % 120 == 0) ApplyLowQuality();
+        if (Time.frameCount % 30 == 0) { ApplyLowQuality(); RequestMaxRefreshRate(); }
         UnityEngine.Input.simulateMouseWithTouches = true;
         if (rig != null && rig.activeSelf && panel != null)
         {
@@ -942,38 +1028,6 @@ public class MobileBootstrap : MonoBehaviour
             ProcessTouchActions();
         }
 
-        screenCheckTimer += dt;
-        if (screenCheckTimer >= 0.5f)
-        {
-            screenCheckTimer = 0f;
-            if (Screen.width > 0 && Screen.height > 0 && (Screen.width != nativeWidth || Screen.height != nativeHeight))
-            {
-                nativeWidth = Screen.width;
-                nativeHeight = Screen.height;
-                nativeCaptured = true;
-                if (gc != null) ApplyDisplay();
-            }
-        }
-
-        adaptTimer += dt;
-        if (adaptTimer >= 2.5f)
-        {
-            adaptTimer = 0f;
-            AdaptResolution();
-        }
-    }
-
-    void AdaptResolution()
-    {
-        if (gc == null || scaledRT == null || Time.frameCount < 45 || hudFps <= 0f) return;
-        float cap = Mathf.Min(TargetFps, Mathf.Max(30f, refreshHz));
-        float threshold = cap * 0.88f;
-        if (hudFps < threshold && resScale > MinResScale + 0.001f)
-        {
-            resScale = Mathf.Max(MinResScale, resScale - 0.07f);
-            Debug.Log("[Rook-Mobile] fps " + hudFps.ToString("0.0") + " (cap " + cap.ToString("0") + "), render scale -> " + resScale.ToString("0.00"));
-            ApplyDisplay();
-        }
     }
 
     void OnGUI()
