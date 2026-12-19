@@ -1,5 +1,7 @@
 name: daldi url probe
 on:
+  push:
+    branches: [daldi-probe2]
   workflow_dispatch:
 jobs:
   probe:
