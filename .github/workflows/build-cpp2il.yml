@@ -21,10 +21,31 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Patch recovery to game assemblies only
+        run: |
+          python3 - <<'PY2'
+          p='Cpp2IL.Core/OutputFormats/AsmResolverDllOutputFormatIlRecovery.cs'
+          s=open(p).read()
+          old='''    protected override void FillMethodBody(MethodDefinition methodDefinition, MethodAnalysisContext methodContext)
+    {
+        if (!methodDefinition.IsManagedMethodWithBody())
+            return;
+'''
+          new='''    protected override void FillMethodBody(MethodDefinition methodDefinition, MethodAnalysisContext methodContext)
+    {
+        if (!methodDefinition.IsManagedMethodWithBody())
+            return;
+        var asmName = methodContext.DeclaringType.DeclaringAssembly.Name;
+        if (asmName != "Assembly-CSharp" && asmName != "Assembly-CSharp-firstpass")
+            return;
+'''
+          assert old in s, 'pattern missing'
+          open(p,'w').write(s.replace(old,new,1))
+          PY2
       - name: Publish linux-arm64
         run: dotnet publish Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-arm64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: cpp2il-linux-arm64
+          name: cpp2il-linux-arm64-fast
           path: Cpp2IL/bin/Release/net10.0/linux-arm64/publish/Cpp2IL
