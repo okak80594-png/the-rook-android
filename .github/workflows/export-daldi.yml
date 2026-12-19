@@ -1,0 +1,109 @@
+name: Export Daldi project
+
+on:
+  push:
+    branches: [daldi-ci]
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full
+
+      - name: Download inputs and AssetRipper
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/ar /tmp/game
+          gh release download project --repo "$GITHUB_REPOSITORY" --pattern daldi_game.zip --dir /tmp/dl
+          unzip -q /tmp/dl/daldi_game.zip -d /tmp/game
+          curl -L --retry 3 -m 180 -o /tmp/ar/ar.tar.xz https://github.com/AssetRipper/AssetRipper/releases/download/2.0.0/AssetRipper_linux_x64.tar.xz
+          tar -xJf /tmp/ar/ar.tar.xz -C /tmp/ar
+          chmod +x /tmp/ar/AssetRipper.GUI.Free
+          cd /tmp/ar
+          ./AssetRipper.GUI.Free --version 2>&1 | head -10 || true
+          find /tmp/ar -maxdepth 1 -type f -printf '%f %s\n'
+          ls -lh /tmp/game/daldiDemo105/GameAssembly.dll
+
+      - name: Run AssetRipper export
+        run: |
+          cd /tmp/ar
+          ./AssetRipper.GUI.Free --headless --port 8125 --log-path /tmp/ar/ar.log > /tmp/ar/srv.out 2>&1 &
+          echo $! > /tmp/ar/ar.pid
+          UP=0
+          for i in $(seq 1 90); do
+            if curl -s --max-time 2 -o /dev/null http://127.0.0.1:8125/; then UP=1; break; fi
+            if ! kill -0 $(cat /tmp/ar/ar.pid) 2>/dev/null; then echo "AssetRipper died early"; break; fi
+            sleep 1
+          done
+          echo "server_up=$UP"
+          if [ "$UP" != "1" ]; then echo '--- srv.out ---'; cat /tmp/ar/srv.out || true; echo '--- ar.log ---'; cat /tmp/ar/ar.log || true; exit 1; fi
+          cat > /tmp/settings.txt <<'EOF'
+          DefaultVersion=0.0.0a0&TargetVersion=0.0.0a0&PreferOriginalTextureExtension=true&BundledAssetsExportMode=DirectExport&ScriptContentLevel=Level3&AudioExportFormat=Default&ImageExportFormat=Png&LightmapTextureExportFormat=Yaml&SpriteExportMode=Yaml&ShaderExportMode=Dummy&TextExportMode=Parse&ScriptLanguageVersion=AutoSafe&ScriptExportMode=Decompiled&IgnoreStreamingAssets=false&StreamingAssetsMode=Extract
+          EOF
+          curl -s -o /dev/null -w "settings:%{http_code}\n" --max-time 30 -X POST -H "Content-Type: application/x-www-form-urlencoded" --data @/tmp/settings.txt http://127.0.0.1:8125/Settings/Update || true
+          GAME_DIR=/tmp/game/daldiDemo105
+          curl -s -o /tmp/load.out -w "LOAD:%{http_code} time:%{time_total}\n" --max-time 2400 -X POST --data-urlencode "path=$GAME_DIR" http://127.0.0.1:8125/LoadFolder || true
+          tail -20 /tmp/ar/ar.log || true
+          mkdir -p /tmp/export
+          curl -s -o /tmp/export.out -w "EXPORT:%{http_code} time:%{time_total}\n" --max-time 3000 -X POST --data-urlencode "path=/tmp/export" http://127.0.0.1:8125/Export/UnityProject || true
+          tail -30 /tmp/ar/ar.log || true
+          kill $(cat /tmp/ar/ar.pid) 2>/dev/null || true
+          ls -la /tmp/export /tmp/export/ExportedProject || true
+          du -sh /tmp/export/ExportedProject || true
+          test -d /tmp/export/ExportedProject/Assets
+
+      - name: Pack exported project and text subset
+        run: |
+          cd /tmp/export
+          find ExportedProject -maxdepth 2 -type d | head -60
+          ls ExportedProject/Assets/Scripts/Assembly-CSharp 2>/dev/null | head -20 || true
+          7z a -mx=1 -mmt=4 /tmp/daldi_export.7z ExportedProject > /tmp/7z.log
+          ls -lh /tmp/daldi_export.7z
+          python3 - <<'PY'
+          import os, zipfile
+          src='/tmp/export/ExportedProject'
+          out='/tmp/daldi_export_text.zip'
+          keep_ext={'.cs','.unity','.prefab','.asset','.mat','.meta','.controller','.anim','.shader','.cginc','.json','.txt','.xml','.yaml','.yml','.inputactions','.overrideController','.mask','.physicMaterial','.fontsettings','.guiskin','.flare','.renderTexture','.lighting','.mixer','.playable','.preset','.signal','.spriteatlas','.ttf','.otf'}
+          skip_dirs={'Texture2D','AudioClip','VideoClip','Texture'}
+          count=0; total=0
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for root,dirs,files in os.walk(src):
+                  rel=os.path.relpath(root,src)
+                  parts=rel.split(os.sep)
+                  for f in files:
+                      p=os.path.join(root,f)
+                      try: sz=os.path.getsize(p)
+                      except OSError: continue
+                      ext=os.path.splitext(f)[1].lower()
+                      if any(part in skip_dirs for part in parts):
+                          include = (ext=='.meta')
+                      else:
+                          include = ext in keep_ext or (sz<150000 and ext not in {'.png','.jpg','.jpeg','.tga','.bmp','.wav','.ogg','.mp3','.dll','.so','.exe','.mp4','.mov'})
+                      if include:
+                          z.write(p, os.path.relpath(p,src)); count+=1; total+=sz
+          print('slim files',count,'uncompressed',total,'zip',os.path.getsize(out))
+          PY
+          ls -lh /tmp/daldi_export_text.zip
+
+      - name: Upload text export artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-export-text
+          path: /tmp/daldi_export_text.zip
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload full export artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-export-full
+          path: /tmp/daldi_export.7z
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error

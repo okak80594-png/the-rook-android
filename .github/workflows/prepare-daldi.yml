@@ -1,8 +1,6 @@
 name: Daldi export and IL recovery
 
 on:
-  push:
-    branches: [daldi-ci]
   workflow_dispatch:
 
 jobs:
