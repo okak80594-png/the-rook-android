@@ -108,3 +108,31 @@ for key, old, new in [
     g2 = re.sub(r'(?m)^(\s*' + key + r': )' + old + r'\b', r'\g<1>' + new, g2)
 open(gpath, 'w', encoding='utf-8').write(g2)
 print('[fix_assets] GraphicsSettings tiers patched')
+
+# Keep gameplay raycasts working when the camera renders into a scaled
+# RenderTexture (center-screen rays and mouse-position rays use viewport space).
+scripts_dir = os.path.join(DST, 'Assets/Scripts/Assembly-CSharp')
+center_old = 'Camera.main.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f))'
+center_new = 'Camera.main.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f))'
+mouse_old = 'Camera.main.ScreenPointToRay(ControlFreak2.CF2Input.mousePosition)'
+mouse_new = 'RookDisplay.ScreenPointRay(ControlFreak2.CF2Input.mousePosition)'
+ray_files = 0
+ray_hits = 0
+if os.path.isdir(scripts_dir):
+    for name in sorted(os.listdir(scripts_dir)):
+        if not name.endswith('.cs'):
+            continue
+        p = os.path.join(scripts_dir, name)
+        try:
+            src = open(p, encoding='utf-8', errors='ignore').read()
+        except Exception:
+            continue
+        n = src.count(center_old) + src.count(mouse_old)
+        if n == 0:
+            continue
+        out = src.replace(center_old, center_new).replace(mouse_old, mouse_new)
+        open(p, 'w', encoding='utf-8').write(out)
+        ray_files += 1
+        ray_hits += n
+        print('[fix_assets] patched raycasts in', name, n)
+print('[fix_assets] raycast patch files=%d hits=%d' % (ray_files, ray_hits))

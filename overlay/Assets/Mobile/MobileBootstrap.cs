@@ -10,6 +10,20 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
+// Raycast helpers that stay correct while the game camera renders into a
+// scaled RenderTexture (ScreenPointToRay would use RT pixels otherwise).
+public static class RookDisplay
+{
+    public static Ray ScreenPointRay(Vector3 screenPos)
+    {
+        var cam = Camera.main;
+        if (cam == null) return new Ray(Vector3.zero, Vector3.forward);
+        float x = Screen.width > 0 ? screenPos.x / Screen.width : 0.5f;
+        float y = Screen.height > 0 ? screenPos.y / Screen.height : 0.5f;
+        return cam.ViewportPointToRay(new Vector3(x, y, 0f));
+    }
+}
+
 // The Rook Android touch bootstrap: joystick, look trackpad, run, look behind,
 // interact, pause, item slots and USE (Mouse1). No shield/dash.
 // Also enforces low-cost rendering and repairs legacy TMP fonts at runtime.
@@ -35,7 +49,40 @@ public class MobileBootstrap : MonoBehaviour
     static int hudFrames;
     GUIStyle hudStyle;
     float adaptTimer;
-    static float resScale = 0.72f;
+    float screenCheckTimer;
+    float refreshHz = 90f;
+    static float resScale = 0.55f;
+    const float MinResScale = 0.35f;
+    const int TargetFps = 90;
+
+    RenderTexture scaledRT;
+    Canvas displayCanvas;
+    RawImage displayImage;
+    Camera displayCam;
+
+    InputManager inputManager;
+    RectTransform itemButtonRect;
+    RawImage itemButtonImage;
+    Button itemButton;
+    TouchButton interactionTb;
+    TouchButton mirrorTb;
+    TouchButton pauseTb;
+    TouchButton runTb;
+    TouchButton[] slotTbs;
+    MethodInfo useItemMethod;
+    MethodInfo updateItemSelectionMethod;
+    string hudLabel = "FPS ...";
+
+    static readonly KeyCode[] DefaultPrimary = {
+        KeyCode.A, KeyCode.D, KeyCode.W, KeyCode.S, KeyCode.None, KeyCode.None,
+        KeyCode.Alpha1, KeyCode.Alpha2, KeyCode.Alpha3, KeyCode.LeftShift,
+        KeyCode.Space, KeyCode.Space, KeyCode.Escape
+    };
+    static readonly KeyCode[] DefaultSecondary = {
+        KeyCode.None, KeyCode.None, KeyCode.None, KeyCode.None, KeyCode.Mouse0, KeyCode.Mouse1,
+        KeyCode.None, KeyCode.None, KeyCode.None, KeyCode.None,
+        KeyCode.None, KeyCode.None, KeyCode.None
+    };
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Init()
@@ -68,7 +115,8 @@ public class MobileBootstrap : MonoBehaviour
         QualitySettings.realtimeReflectionProbes = false;
         QualitySettings.lodBias = 0.25f;
         QualitySettings.maximumLODLevel = 0;
-        Application.targetFrameRate = 60;
+        RenderSettings.fog = false;
+        Application.targetFrameRate = TargetFps;
     }
 
     void Awake()
@@ -114,13 +162,14 @@ public class MobileBootstrap : MonoBehaviour
     {
         CleanupExtraEventSystems();
         ApplyLowQuality();
-        ApplyResolution();
+        CaptureRefreshRate();
+        CaptureScreen();
+        gc = FindObjectOfType<GameControllerScript>();
         ApplyCameras();
         ApplyPostFx();
         ApplyRenderersAndLights();
         ApplyFonts();
-
-        gc = FindObjectOfType<GameControllerScript>();
+        SanitizeInputManager();
         if (gc != null)
         {
             EnsureRig();
@@ -130,22 +179,134 @@ public class MobileBootstrap : MonoBehaviour
         {
             rig.SetActive(false);
         }
+        ApplyDisplay();
+        UpdateItemIcon();
     }
 
-    static void ApplyResolution()
+    static void CaptureScreen()
     {
-        if (!nativeCaptured)
+        if (Screen.width > 0 && Screen.height > 0)
         {
             nativeWidth = Screen.width;
             nativeHeight = Screen.height;
-            nativeCaptured = nativeWidth > 0 && nativeHeight > 0;
+            nativeCaptured = true;
         }
-        if (!nativeCaptured) return;
-        int w = Mathf.Max(480, Mathf.RoundToInt(nativeWidth * resScale));
-        int h = Mathf.Max(270, Mathf.RoundToInt(nativeHeight * resScale));
-        if (Screen.width != w || Screen.height != h)
+    }
+
+    void CaptureRefreshRate()
+    {
+        try
         {
-            Screen.SetResolution(w, h, true);
+            double hz = Screen.currentResolution.refreshRateRatio.value;
+            if (hz > 1.0 && hz < 240.0) refreshHz = (float)hz;
+        }
+        catch (Exception) { }
+    }
+
+    void EnsureDisplayCanvas()
+    {
+        if (displayCanvas != null) return;
+        var go = new GameObject("Rook Display Canvas", typeof(Canvas));
+        go.transform.SetParent(null, false);
+        DontDestroyOnLoad(go);
+        displayCanvas = go.GetComponent<Canvas>();
+        displayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        displayCanvas.sortingOrder = -1000;
+
+        var imgGo = new GameObject("Screen", typeof(RectTransform), typeof(RawImage));
+        imgGo.transform.SetParent(go.transform, false);
+        var rt = (RectTransform)imgGo.transform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.localScale = Vector3.one;
+        displayImage = imgGo.GetComponent<RawImage>();
+        displayImage.raycastTarget = false;
+        displayImage.color = Color.white;
+        displayImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+    }
+
+    void ReleaseDisplay()
+    {
+        if (displayCam != null) displayCam.targetTexture = null;
+        displayCam = null;
+        if (displayCanvas != null && displayCanvas.gameObject.activeSelf)
+            displayCanvas.gameObject.SetActive(false);
+        if (scaledRT != null)
+        {
+            var old = scaledRT;
+            scaledRT = null;
+            if (displayImage != null) displayImage.texture = null;
+            old.Release();
+            Destroy(old);
+        }
+    }
+
+    void ApplyDisplay()
+    {
+        if (gc == null || !nativeCaptured)
+        {
+            ReleaseDisplay();
+            return;
+        }
+        if (!nativeCaptured) CaptureScreen();
+        int w = Mathf.Max(320, Mathf.RoundToInt(nativeWidth * resScale));
+        int h = Mathf.Max(180, Mathf.RoundToInt(nativeHeight * resScale));
+        w &= ~1;
+        h &= ~1;
+
+        if (scaledRT == null || scaledRT.width != w || scaledRT.height != h)
+        {
+            if (displayCam != null) displayCam.targetTexture = null;
+            if (scaledRT != null)
+            {
+                var old = scaledRT;
+                scaledRT = null;
+                old.Release();
+                Destroy(old);
+            }
+            scaledRT = new RenderTexture(w, h, 24, RenderTextureFormat.Default);
+            scaledRT.name = "RookScaledRT";
+            scaledRT.filterMode = FilterMode.Bilinear;
+            scaledRT.wrapMode = TextureWrapMode.Clamp;
+            scaledRT.antiAliasing = 1;
+            scaledRT.useMipMap = false;
+            scaledRT.autoGenerateMips = false;
+            scaledRT.Create();
+            Debug.Log("[Rook-Mobile] render " + nativeWidth + "x" + nativeHeight + " -> " + w + "x" + h + " scale=" + resScale.ToString("0.00"));
+        }
+
+        Camera cam = Camera.main;
+        if (cam == null)
+        {
+            var cams = FindObjectsOfType<Camera>();
+            for (int i = 0; i < cams.Length; i++)
+            {
+                if (cams[i] != null && cams[i].enabled && cams[i].gameObject.activeInHierarchy)
+                {
+                    cam = cams[i];
+                    break;
+                }
+            }
+        }
+        if (cam == null)
+        {
+            ReleaseDisplay();
+            return;
+        }
+        if (displayCam != null && displayCam != cam) displayCam.targetTexture = null;
+        displayCam = cam;
+        if (displayCam.targetTexture != scaledRT) displayCam.targetTexture = scaledRT;
+
+        EnsureDisplayCanvas();
+        if (!displayCanvas.gameObject.activeSelf) displayCanvas.gameObject.SetActive(true);
+        if (displayImage != null)
+        {
+            if (!displayImage.gameObject.activeSelf) displayImage.gameObject.SetActive(true);
+            if (displayImage.texture != scaledRT) displayImage.texture = scaledRT;
+            if (!displayImage.enabled) displayImage.enabled = true;
         }
     }
 
@@ -462,20 +623,221 @@ public class MobileBootstrap : MonoBehaviour
         if (!addingButtons && panelGo != null)
         {
             addingButtons = true;
-            AddUseButton();
+            SetupTouchActions();
         }
     }
 
-    void AddUseButton()
+    static TouchButton GetTouchButton(Transform t)
     {
-        Transform interaction = panelGo.transform.Find("Interaction");
-        if (interaction == null)
+        return t != null ? t.GetComponent<TouchButton>() : null;
+    }
+
+    void SetupTouchActions()
+    {
+        if (panelGo == null) return;
+        interactionTb = GetTouchButton(panelGo.transform.Find("Interaction"));
+        mirrorTb = GetTouchButton(panelGo.transform.Find("Mirror"));
+        pauseTb = GetTouchButton(panelGo.transform.Find("Pause"));
+        runTb = GetTouchButton(panelGo.transform.Find("Run"));
+        if (slotTbs == null)
         {
-            Debug.LogError("[Rook-Mobile] Interaction button not found");
-            return;
+            slotTbs = new TouchButton[3];
+            for (int i = 0; i < 3; i++)
+                slotTbs[i] = GetTouchButton(panelGo.transform.Find("Item" + i));
         }
-        CreateButton(interaction, "USE", new Vector2(-62.6f, 160f), new Vector2(95f, 95f), "Fire2");
-        if (panel != null) panel.InvalidateHierarchy();
+        if (itemButtonRect == null)
+        {
+            Transform t = panelGo.transform.Find("Item Button");
+            if (t == null)
+            {
+                var all = panelGo.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i] != null && all[i].name == "Item Button") { t = all[i]; break; }
+                }
+            }
+            if (t != null)
+            {
+                itemButtonRect = t as RectTransform;
+                itemButton = t.GetComponent<Button>();
+                if (itemButton != null)
+                {
+                    itemButton.onClick = new Button.ButtonClickedEvent();
+                    itemButton.onClick.AddListener(OnItemButtonClick);
+                    itemButton.interactable = true;
+                }
+                itemButtonImage = t.GetComponentInChildren<RawImage>(true);
+                if (itemButtonImage != null)
+                {
+                    itemButtonImage.raycastTarget = false;
+                    itemButtonImage.enabled = true;
+                    itemButtonImage.gameObject.SetActive(true);
+                }
+                Debug.Log("[Rook-Mobile] Item Button wired rect=" + (itemButtonRect != null) + " image=" + (itemButtonImage != null));
+            }
+            else
+            {
+                Debug.LogWarning("[Rook-Mobile] Item Button not found in rig");
+            }
+        }
+    }
+
+    void SanitizeInputManager()
+    {
+        if (inputManager == null) inputManager = FindObjectOfType<InputManager>();
+        if (inputManager == null) return;
+        var map = inputManager.KeyboardMapping;
+        if (map == null) return;
+        int fixedCount = 0;
+        for (int i = 0; i < (int)InputAction.Count && i < DefaultPrimary.Length; i++)
+        {
+            var action = (InputAction)i;
+            InputBinding b;
+            if (!map.TryGetValue(action, out b)) continue;
+            if (action == InputAction.Interact) continue;
+            bool changed = false;
+            if (b.primaryKey == KeyCode.Mouse0) { b.primaryKey = DefaultPrimary[i]; changed = true; }
+            if (b.secondaryKey == KeyCode.Mouse0)
+            {
+                b.secondaryKey = DefaultSecondary[i];
+                if (b.secondaryKey == KeyCode.Mouse0) b.secondaryKey = KeyCode.None;
+                changed = true;
+            }
+            if (changed)
+            {
+                map[action] = b;
+                fixedCount++;
+            }
+        }
+        InputBinding use;
+        if (!map.TryGetValue(InputAction.UseItem, out use) ||
+            (use.primaryKey == KeyCode.None && use.secondaryKey == KeyCode.None))
+        {
+            map[InputAction.UseItem] = new InputBinding(KeyCode.None, KeyCode.Mouse1);
+            fixedCount++;
+        }
+        if (fixedCount > 0)
+            Debug.Log("[Rook-Mobile] sanitized input bindings: " + fixedCount);
+    }
+
+    KeyCode GetActionKey(InputAction action)
+    {
+        if (inputManager != null && inputManager.KeyboardMapping != null)
+        {
+            InputBinding b;
+            if (inputManager.KeyboardMapping.TryGetValue(action, out b))
+            {
+                if (b.primaryKey != KeyCode.None) return b.primaryKey;
+                if (b.secondaryKey != KeyCode.None) return b.secondaryKey;
+            }
+        }
+        int i = (int)action;
+        if (i >= 0 && i < DefaultPrimary.Length)
+            return DefaultPrimary[i] != KeyCode.None ? DefaultPrimary[i] : DefaultSecondary[i];
+        return KeyCode.None;
+    }
+
+    void SimulateAction(InputAction action)
+    {
+        if (inputManager == null) inputManager = FindObjectOfType<InputManager>();
+        if (inputManager == null) return;
+        KeyCode key = GetActionKey(action);
+        if (key != KeyCode.None) inputManager.SimulateKey(key);
+    }
+
+    void OnItemButtonClick()
+    {
+        TriggerUseItem();
+    }
+
+    void TriggerUseItem()
+    {
+        if (gc == null || Time.timeScale == 0f) return;
+        try
+        {
+            if (useItemMethod == null)
+                useItemMethod = typeof(GameControllerScript).GetMethod("UseItem", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (useItemMethod != null) useItemMethod.Invoke(gc, null);
+            else gc.SendMessage("UseItem", SendMessageOptions.DontRequireReceiver);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[Rook-Mobile] UseItem failed: " + e.Message);
+        }
+    }
+
+    void SelectSlot(int idx)
+    {
+        if (gc == null || Time.timeScale == 0f) return;
+        gc.itemSelected = Mathf.Clamp(idx, 0, 2);
+        try
+        {
+            if (updateItemSelectionMethod == null)
+                updateItemSelectionMethod = typeof(GameControllerScript).GetMethod("UpdateItemSelection", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (updateItemSelectionMethod != null) updateItemSelectionMethod.Invoke(gc, null);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[Rook-Mobile] UpdateItemSelection failed: " + e.Message);
+        }
+        UpdateItemIcon();
+    }
+
+    void UpdateItemIcon()
+    {
+        if (gc == null || itemButtonImage == null) return;
+        Texture tex = null;
+        if (gc.item != null && gc.itemTextures != null && gc.itemSelected >= 0 && gc.itemSelected < gc.item.Length)
+        {
+            int id = gc.item[gc.itemSelected];
+            if (id >= 0 && id < gc.itemTextures.Length) tex = gc.itemTextures[id];
+        }
+        if (tex == null && gc.itemTextures != null && gc.itemTextures.Length > 0)
+            tex = gc.itemTextures[0];
+        if (itemButtonImage.texture != tex) itemButtonImage.texture = tex;
+        if (itemButtonImage.color != Color.white) itemButtonImage.color = Color.white;
+        if (!itemButtonImage.enabled) itemButtonImage.enabled = true;
+        if (!itemButtonImage.gameObject.activeSelf) itemButtonImage.gameObject.SetActive(true);
+    }
+
+    static bool HitRect(RectTransform rt, Vector2 screenPos, float pad)
+    {
+        if (rt == null) return false;
+        Vector2 lp;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screenPos, null, out lp)) return false;
+        Rect r = rt.rect;
+        return lp.x >= r.xMin - pad && lp.x <= r.xMax + pad &&
+               lp.y >= r.yMin - pad && lp.y <= r.yMax + pad;
+    }
+
+    void ProcessTouchActions()
+    {
+        if (gc == null) return;
+        if (interactionTb != null && interactionTb.PressedOrToggled()) SimulateAction(InputAction.Interact);
+        if (mirrorTb != null && mirrorTb.PressedOrToggled()) SimulateAction(InputAction.LookBehind);
+        if (runTb != null && runTb.Toggled()) SimulateAction(InputAction.Run);
+        if (pauseTb != null && pauseTb.JustPressed()) SimulateAction(InputAction.PauseOrCancel);
+        if (slotTbs != null)
+        {
+            for (int i = 0; i < slotTbs.Length; i++)
+            {
+                if (slotTbs[i] != null && slotTbs[i].JustPressed()) SelectSlot(i);
+            }
+        }
+        if (itemButtonRect != null)
+        {
+            int tc = UnityEngine.Input.touchCount;
+            for (int i = 0; i < tc; i++)
+            {
+                Touch t = UnityEngine.Input.GetTouch(i);
+                if (t.phase == TouchPhase.Began && HitRect(itemButtonRect, t.position, 22f))
+                {
+                    TriggerUseItem();
+                    break;
+                }
+            }
+        }
+        UpdateItemIcon();
     }
 
     void CreateButton(Transform source, string labelText, Vector2 anchoredPos, Vector2 size, string axisName)
@@ -563,6 +925,8 @@ public class MobileBootstrap : MonoBehaviour
                 hudMs = 1000f * hudAccum / hudFrames;
                 hudAccum = 0f;
                 hudFrames = 0;
+                string rtInfo = scaledRT != null ? (scaledRT.width + "x" + scaledRT.height) : (Screen.width + "x" + Screen.height);
+                hudLabel = string.Format("FPS {0:0} | {1:0.0}ms | {2} ({3:0}%) | {4:0}Hz", hudFps, hudMs, rtInfo, resScale * 100f, refreshHz);
             }
         }
         if (rig != null)
@@ -573,10 +937,26 @@ public class MobileBootstrap : MonoBehaviour
         if (Time.frameCount % 120 == 0) ApplyLowQuality();
         UnityEngine.Input.simulateMouseWithTouches = true;
         if (rig != null && rig.activeSelf && panel != null)
+        {
             FeedTouches();
+            ProcessTouchActions();
+        }
+
+        screenCheckTimer += dt;
+        if (screenCheckTimer >= 0.5f)
+        {
+            screenCheckTimer = 0f;
+            if (Screen.width > 0 && Screen.height > 0 && (Screen.width != nativeWidth || Screen.height != nativeHeight))
+            {
+                nativeWidth = Screen.width;
+                nativeHeight = Screen.height;
+                nativeCaptured = true;
+                if (gc != null) ApplyDisplay();
+            }
+        }
 
         adaptTimer += dt;
-        if (adaptTimer >= 3f)
+        if (adaptTimer >= 2.5f)
         {
             adaptTimer = 0f;
             AdaptResolution();
@@ -585,15 +965,14 @@ public class MobileBootstrap : MonoBehaviour
 
     void AdaptResolution()
     {
-        if (Time.frameCount < 90 || hudFps <= 0f) return;
-        float s = resScale;
-        if (hudFps < 50f && s > 0.45f)
+        if (gc == null || scaledRT == null || Time.frameCount < 45 || hudFps <= 0f) return;
+        float cap = Mathf.Min(TargetFps, Mathf.Max(30f, refreshHz));
+        float threshold = cap * 0.88f;
+        if (hudFps < threshold && resScale > MinResScale + 0.001f)
         {
-            s = Mathf.Max(0.45f, s - 0.08f);
-            float newScale = s;
-            resScale = s;
-            Debug.Log("[Rook-Mobile] low fps " + hudFps.ToString("0.0") + ", lowering render scale to " + newScale.ToString("0.00"));
-            ApplyResolution();
+            resScale = Mathf.Max(MinResScale, resScale - 0.07f);
+            Debug.Log("[Rook-Mobile] fps " + hudFps.ToString("0.0") + " (cap " + cap.ToString("0") + "), render scale -> " + resScale.ToString("0.00"));
+            ApplyDisplay();
         }
     }
 
@@ -608,8 +987,8 @@ public class MobileBootstrap : MonoBehaviour
         float scale = Mathf.Max(1f, Screen.height / 720f);
         Matrix4x4 old = GUI.matrix;
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-        string label = string.Format("FPS {0:0} | {1:0.0}ms | {2}x{3} | {4:0}%", hudFps, hudMs, Screen.width, Screen.height, resScale * 100f);
-        Rect r = new Rect(10f, 8f, 640f, 32f);
+        string label = hudLabel;
+        Rect r = new Rect(10f, 8f, 800f, 32f);
         Color oldColor = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.8f);
         GUI.Label(new Rect(r.x + 1.5f, r.y + 1.5f, r.width, r.height), label, hudStyle);

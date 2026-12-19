@@ -31,8 +31,8 @@ public static class RookBuild
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
-            PlayerSettings.bundleVersion = "1.5.5";
-            PlayerSettings.Android.bundleVersionCode = 5;
+            PlayerSettings.bundleVersion = "1.5.6";
+            PlayerSettings.Android.bundleVersionCode = 6;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.therook");
             PlayerSettings.companyName = "Narezany";
             PlayerSettings.productName = "THE ROOK!!!";
@@ -144,13 +144,30 @@ public static class RookBuild
                     blockers.Add(t.gameObject);
             }
         }
-        foreach (var b in blockers) b.SetActive(true);
+        foreach (var b in blockers)
+        {
+            b.SetActive(true);
+            // The helper cubes are occluders only; make sure they carry the flag.
+            foreach (var mr in b.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (mr != null) GameObjectUtility.SetStaticEditorFlags(mr.gameObject, StaticEditorFlags.OccluderStatic);
+            }
+        }
         try
         {
+            // AssetRipper exported zeroed bake settings (smallestOccluder=0 etc.)
+            // which makes Umbra reject the job with "Invalid computation parameters".
+            StaticOcclusionCulling.SetDefaultOcclusionBakeSettings();
+            StaticOcclusionCulling.smallestOccluder = 5f;
+            StaticOcclusionCulling.smallestHole = 0.25f;
+            StaticOcclusionCulling.backfaceThreshold = 100f;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             bool ok = StaticOcclusionCulling.Compute();
             sw.Stop();
-            Debug.Log("[RookBuild] occlusion bake ok=" + ok + " time=" + sw.Elapsed.TotalSeconds.ToString("0.0") + "s size=" + StaticOcclusionCulling.umbraDataSize + " blockers=" + blockers.Count + " scene=" + path);
+            Debug.Log("[RookBuild] occlusion bake ok=" + ok + " time=" + sw.Elapsed.TotalSeconds.ToString("0.0") + "s size=" + StaticOcclusionCulling.umbraDataSize +
+                      " blockers=" + blockers.Count +
+                      " params=" + StaticOcclusionCulling.smallestOccluder + "/" + StaticOcclusionCulling.smallestHole + "/" + StaticOcclusionCulling.backfaceThreshold +
+                      " scene=" + path);
         }
         catch (Exception e)
         {
