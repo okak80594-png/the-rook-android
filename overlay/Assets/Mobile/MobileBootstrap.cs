@@ -161,6 +161,7 @@ public class MobileBootstrap : MonoBehaviour
             cam.allowDynamicResolution = false;
             cam.renderingPath = RenderingPath.Forward;
             cam.depthTextureMode = DepthTextureMode.None;
+            cam.useOcclusionCulling = true;
         }
     }
 
