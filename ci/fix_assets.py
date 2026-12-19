@@ -52,6 +52,34 @@ for root, dirs, files in os.walk(os.path.join(DST, 'Assets')):
         replaced_refs += n
 print('[fix_assets] remapped old COMIC refs files=%d refs=%d' % (replaced_files, replaced_refs))
 
+# Replace AssetRipper's dummy opaque TMP shader stubs with the real
+# TextMeshPro 3.0.7 shaders + .cginc includes. Existing shader .meta files are
+# kept untouched so material/font GUID references keep pointing at the new code.
+shader_src = os.path.join(HERE, 'shaders')
+shader_dst = os.path.join(DST, 'Assets/Resources/shaders')
+if not os.path.isdir(shader_dst):
+    for root, dirs, files in os.walk(os.path.join(DST, 'Assets')):
+        if 'tmp_bitmap.shader' in files:
+            shader_dst = root
+            break
+os.makedirs(shader_dst, exist_ok=True)
+shader_ok = 0
+shader_total = 0
+for name in sorted(os.listdir(shader_src)):
+    if name.endswith('.meta'):
+        continue
+    shader_total += 1
+    src = os.path.join(shader_src, name)
+    dst = os.path.join(shader_dst, name)
+    if name.endswith('.shader') and not os.path.exists(dst + '.meta'):
+        print('[fix_assets] WARN missing meta for', name)
+        continue
+    shutil.copyfile(src, dst)
+    shader_ok += 1
+print('[fix_assets] TMP shaders replaced: %d/%d in %s' % (shader_ok, shader_total, shader_dst))
+if shader_ok < shader_total:
+    raise SystemExit('[fix_assets] shader replacement incomplete')
+
 # Quality settings: kill MSAA / vsync / shadow distance, lowest Android tier.
 qpath = os.path.join(DST, 'ProjectSettings/QualitySettings.asset')
 q = open(qpath, encoding='utf-8').read()

@@ -29,6 +29,13 @@ public class MobileBootstrap : MonoBehaviour
     TouchControlPanel panel;
     GameControllerScript gc;
     bool addingButtons;
+    static float hudFps;
+    static float hudMs;
+    static float hudAccum;
+    static int hudFrames;
+    GUIStyle hudStyle;
+    float adaptTimer;
+    static float resScale = 0.72f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Init()
@@ -118,7 +125,6 @@ public class MobileBootstrap : MonoBehaviour
         {
             EnsureRig();
             if (rig != null) rig.SetActive(true);
-            OptimizeEnvironment();
         }
         else if (rig != null)
         {
@@ -135,8 +141,8 @@ public class MobileBootstrap : MonoBehaviour
             nativeCaptured = nativeWidth > 0 && nativeHeight > 0;
         }
         if (!nativeCaptured) return;
-        int w = Mathf.Max(480, Mathf.RoundToInt(nativeWidth * 0.72f));
-        int h = Mathf.Max(270, Mathf.RoundToInt(nativeHeight * 0.72f));
+        int w = Mathf.Max(480, Mathf.RoundToInt(nativeWidth * resScale));
+        int h = Mathf.Max(270, Mathf.RoundToInt(nativeHeight * resScale));
         if (Screen.width != w || Screen.height != h)
         {
             Screen.SetResolution(w, h, true);
@@ -545,6 +551,19 @@ public class MobileBootstrap : MonoBehaviour
 
     void Update()
     {
+        float dt = Time.unscaledDeltaTime;
+        if (dt > 0f)
+        {
+            hudAccum += dt;
+            hudFrames++;
+            if (hudAccum >= 0.5f)
+            {
+                hudFps = hudFrames / hudAccum;
+                hudMs = 1000f * hudAccum / hudFrames;
+                hudAccum = 0f;
+                hudFrames = 0;
+            }
+        }
         if (rig != null)
         {
             bool show = gc != null;
@@ -554,5 +573,48 @@ public class MobileBootstrap : MonoBehaviour
         UnityEngine.Input.simulateMouseWithTouches = true;
         if (rig != null && rig.activeSelf && panel != null)
             FeedTouches();
+
+        adaptTimer += dt;
+        if (adaptTimer >= 3f)
+        {
+            adaptTimer = 0f;
+            AdaptResolution();
+        }
+    }
+
+    void AdaptResolution()
+    {
+        if (Time.frameCount < 90 || hudFps <= 0f) return;
+        float s = resScale;
+        if (hudFps < 50f && s > 0.45f)
+        {
+            s = Mathf.Max(0.45f, s - 0.08f);
+            float newScale = s;
+            resScale = s;
+            Debug.Log("[Rook-Mobile] low fps " + hudFps.ToString("0.0") + ", lowering render scale to " + newScale.ToString("0.00"));
+            ApplyResolution();
+        }
+    }
+
+    void OnGUI()
+    {
+        if (hudStyle == null)
+        {
+            hudStyle = new GUIStyle(GUI.skin.label);
+            hudStyle.fontSize = 18;
+            hudStyle.alignment = TextAnchor.UpperLeft;
+        }
+        float scale = Mathf.Max(1f, Screen.height / 720f);
+        Matrix4x4 old = GUI.matrix;
+        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+        string label = string.Format("FPS {0:0} | {1:0.0}ms | {2}x{3} | {4:0}%", hudFps, hudMs, Screen.width, Screen.height, resScale * 100f);
+        Rect r = new Rect(10f, 8f, 640f, 32f);
+        Color oldColor = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.8f);
+        GUI.Label(new Rect(r.x + 1.5f, r.y + 1.5f, r.width, r.height), label, hudStyle);
+        GUI.color = hudFps < 30f ? new Color(1f, 0.4f, 0.4f, 0.95f) : new Color(0.6f, 1f, 0.6f, 0.95f);
+        GUI.Label(r, label, hudStyle);
+        GUI.color = oldColor;
+        GUI.matrix = old;
     }
 }
