@@ -1,0 +1,172 @@
+name: Daldi export and IL recovery
+
+on:
+  push:
+    branches: [daldi-ci]
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: helper
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full
+
+      - name: Download inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/ar /tmp/game
+          gh release download project --repo "$GITHUB_REPOSITORY" --pattern daldi_assetripper.tar.xz --pattern daldi_game.zip --dir /tmp/dl
+          tar -xJf /tmp/dl/daldi_assetripper.tar.xz -C /tmp/ar
+          chmod +x /tmp/ar/AssetRipper.GUI.Free
+          unzip -q /tmp/dl/daldi_game.zip -d /tmp/game
+          ls -lh /tmp/dl /tmp/ar
+          find /tmp/game -maxdepth 2 \( -name '*.exe' -o -name 'GameAssembly.dll' \)
+
+      - name: Run AssetRipper export
+        run: |
+          cd /tmp/ar
+          ./AssetRipper.GUI.Free --headless --port 8125 --log-path /tmp/ar/ar.log > /tmp/ar/srv.out 2>&1 &
+          echo $! > /tmp/ar/ar.pid
+          for i in $(seq 1 60); do
+            if curl -s --max-time 2 -o /dev/null http://127.0.0.1:8125/; then break; fi
+            sleep 1
+          done
+          cat > /tmp/settings.txt <<'EOF'
+          DefaultVersion=0.0.0a0&TargetVersion=0.0.0a0&PreferOriginalTextureExtension=true&BundledAssetsExportMode=DirectExport&ScriptContentLevel=Level3&AudioExportFormat=Default&ImageExportFormat=Png&LightmapTextureExportFormat=Yaml&SpriteExportMode=Yaml&ShaderExportMode=Dummy&TextExportMode=Parse&ScriptLanguageVersion=AutoSafe&ScriptExportMode=Decompiled&IgnoreStreamingAssets=false&StreamingAssetsMode=Extract
+          EOF
+          curl -s -o /dev/null -w "settings:%{http_code}\n" --max-time 30 -X POST -H "Content-Type: application/x-www-form-urlencoded" --data @/tmp/settings.txt http://127.0.0.1:8125/Settings/Update || true
+          GAME_DIR=/tmp/game/daldiDemo105
+          curl -s -o /tmp/load.out -w "LOAD:%{http_code} time:%{time_total}\n" --max-time 2400 -X POST --data-urlencode "path=$GAME_DIR" http://127.0.0.1:8125/LoadFolder || true
+          tail -20 /tmp/ar/ar.log || true
+          mkdir -p /tmp/export
+          curl -s -o /tmp/export.out -w "EXPORT:%{http_code} time:%{time_total}\n" --max-time 3000 -X POST --data-urlencode "path=/tmp/export" http://127.0.0.1:8125/Export/UnityProject || true
+          tail -30 /tmp/ar/ar.log || true
+          kill $(cat /tmp/ar/ar.pid) 2>/dev/null || true
+          ls -la /tmp/export /tmp/export/ExportedProject || true
+          du -sh /tmp/export/ExportedProject || true
+          test -d /tmp/export/ExportedProject/Assets
+
+      - name: Pack exported project and text subset
+        run: |
+          cd /tmp/export
+          find ExportedProject -maxdepth 2 -type d | head -50
+          ls ExportedProject/Assets/Scripts/Assembly-CSharp 2>/dev/null | head -20 || true
+          7z a -mx=1 -mmt=4 /tmp/daldi_export.7z ExportedProject > /tmp/7z.log
+          ls -lh /tmp/daldi_export.7z
+          python3 - <<'PY'
+          import os, zipfile
+          src='/tmp/export/ExportedProject'
+          out='/tmp/daldi_export_text.zip'
+          keep_ext={'.cs','.unity','.prefab','.asset','.mat','.meta','.controller','.anim','.shader','.cginc','.json','.txt','.xml','.yaml','.yml','.inputactions','.overrideController','.mask','.physicMaterial','.fontsettings','.guiskin','.flare','.renderTexture','.lighting','.mixer','.playable','.preset','.signal','.spriteatlas','.ttf','.otf'}
+          skip_dirs={'Texture2D','AudioClip','VideoClip','Texture'}
+          count=0; total=0
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for root,dirs,files in os.walk(src):
+                  rel=os.path.relpath(root,src)
+                  parts=rel.split(os.sep)
+                  for f in files:
+                      p=os.path.join(root,f)
+                      try: sz=os.path.getsize(p)
+                      except OSError: continue
+                      ext=os.path.splitext(f)[1].lower()
+                      if any(part in skip_dirs for part in parts):
+                          include = (ext=='.meta')
+                      else:
+                          include = ext in keep_ext or (sz<150000 and ext not in {'.png','.jpg','.jpeg','.tga','.bmp','.wav','.ogg','.mp3','.dll','.so','.exe','.mp4','.mov'})
+                      if include:
+                          z.write(p, os.path.relpath(p,src)); count+=1; total+=sz
+          print('slim files',count,'uncompressed',total,'zip',os.path.getsize(out))
+          PY
+          ls -lh /tmp/daldi_export_text.zip
+
+      - name: Upload export assets to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload project /tmp/daldi_export_text.zip /tmp/daldi_export.7z --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload text export artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-export-text
+          path: /tmp/daldi_export_text.zip
+          retention-days: 14
+          if-no-files-found: error
+
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: helper
+      - name: Checkout Cpp2IL fork
+        uses: actions/checkout@v4
+        with:
+          repository: xAstroBoy/Cpp2IL
+          ref: main
+          path: fork
+      - name: Use nuget.org
+        run: |
+          cd fork
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Patch recovery to game assemblies only
+        run: python3 helper/ci/patch_cpp2il.py fork/Cpp2IL.Core/OutputFormats/AsmResolverDllOutputFormatIlRecovery.cs
+      - name: Build Cpp2IL for linux-x64
+        run: dotnet publish fork/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+      - name: Download Daldi inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/game
+          gh release download project --repo "$GITHUB_REPOSITORY" --pattern daldi_game.zip --dir /tmp/dl
+          unzip -q /tmp/dl/daldi_game.zip -d /tmp/game
+          ls -lh /tmp/game/daldiDemo105/GameAssembly.dll
+      - name: Run Cpp2IL IL recovery
+        run: |
+          BIN=$(find fork/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -name Cpp2IL -type f | head -1)
+          chmod +x "$BIN"
+          mkdir -p out
+          "$BIN" --game-path /tmp/game/daldiDemo105 --output-as dll_il_recovery --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
+          ls -lh out
+          zip -q -r /tmp/daldi_recovered_dlls.zip out
+      - name: Upload recovered DLLs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-recovered-dlls
+          path: /tmp/daldi_recovered_dlls.zip
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload recovered DLLs to release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f /tmp/daldi_recovered_dlls.zip ]; then
+            gh release upload project /tmp/daldi_recovered_dlls.zip --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+      - name: Upload recovery log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daldi-recovery-log
+          path: cpp2il.log
+          retention-days: 7
+          if-no-files-found: ignore
