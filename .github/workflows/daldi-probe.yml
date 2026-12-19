@@ -7,35 +7,20 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Query Unity registry
+      - name: Query Unity registry with editor version header
         run: |
           python3 - <<'PY'
-          import json,urllib.request,re,sys
-          pkgs={
-            'com.unity.render-pipelines.universal': r'^14\.0\.',
-            'com.unity.inputsystem': r'^1\.[67]\.',
-            'com.unity.cinemachine': r'^2\.10\.',
-            'com.unity.textmeshpro': r'^3\.0\.',
-            'com.unity.timeline': r'^1\.7\.',
-            'com.unity.ugui': r'^1\.0\.|^2\.0\.',
-            'com.unity.burst': r'^1\.8\.',
-            'com.unity.mathematics': r'^1\.3\.',
-            'com.unity.collections': r'^2\.[1-4]\.',
-            'com.unity.probuilder': r'^5\.[0-9]\.',
-            'com.unity.ai.navigation': r'^1\.[01]\.',
-            'com.unity.memoryprofiler': r'^1\.[01]\.',
-            'com.unity.profiling.core': r'^1\.0\.',
-          }
-          for p,pat in pkgs.items():
+          import json,urllib.request,re
+          pkgs=['com.unity.render-pipelines.universal','com.unity.render-pipelines.core','com.unity.shadergraph','com.unity.inputsystem','com.unity.cinemachine','com.unity.textmeshpro','com.unity.timeline','com.unity.ugui','com.unity.burst','com.unity.mathematics','com.unity.collections','com.unity.probuilder','com.unity.ai.navigation','com.unity.memoryprofiler','com.unity.profiling.core']
+          for p in pkgs:
             try:
-              req=urllib.request.Request('https://packages.unity.com/'+p,headers={'Accept':'application/vnd.npm.install-v1+json, application/json','User-Agent':'curl/8'})
+              req=urllib.request.Request('https://packages.unity.com/'+p,headers={'Accept':'application/vnd.npm.install-v1+json, application/json','User-Agent':'curl/8','X-Unity-Version':'2022.3.17f1'})
               d=json.load(urllib.request.urlopen(req,timeout=30))
               vs=list(d.get('versions',{}).keys())
-              sel=[v for v in vs if re.match(pat,v)]
-              print(p,'latest=',d.get('dist-tags',{}).get('latest'),'sel=',sel[-8:])
+              print(p,'latest=',d.get('dist-tags',{}).get('latest'),'total=',len(vs),'last=',vs[-12:])
             except Exception as e:
               print(p,'ERR',repr(e))
           PY
           echo '== tarball probe'
-          curl -sS -m 60 -o /tmp/p.tgz -w 'http=%{http_code} size=%{size_download}\n' -A 'curl/8' 'https://packages.unity.com/com.unity.inputsystem/-/com.unity.inputsystem-1.7.0.tgz'
-          tar tzf /tmp/p.tgz 2>/dev/null | head -5
+          curl -sS -L -m 90 -o /tmp/p.tgz -w 'http=%{http_code} size=%{size_download}\n' -A 'curl/8' 'https://packages.unity.com/com.unity.inputsystem/-/com.unity.inputsystem-1.7.0.tgz'
+          tar tzf /tmp/p.tgz 2>/dev/null | head -8
