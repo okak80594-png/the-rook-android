@@ -34,8 +34,8 @@ public static class RookBuild
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
-            PlayerSettings.bundleVersion = "1.5.9";
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.bundleVersion = "1.6.0";
+            PlayerSettings.Android.bundleVersionCode = 10;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.therook");
             PlayerSettings.companyName = "Narezany";
             PlayerSettings.productName = "THE ROOK!!!";
@@ -159,8 +159,10 @@ public static class RookBuild
                         }
                     }
                     if (dynamic) { skipped++; continue; }
-                    var flags = StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccludeeStatic | StaticEditorFlags.OccluderStatic;
-                    GameObjectUtility.SetStaticEditorFlags(mr.gameObject, flags);
+                    // Batching only: the exported school's Umbra bake produced broken
+                    // PVS data that culled almost every wall/floor. Keep static
+                    // batching, never mark occluders/occludees and never bake Umbra.
+                    GameObjectUtility.SetStaticEditorFlags(mr.gameObject, StaticEditorFlags.BatchingStatic);
                     marked++;
                 }
             }
@@ -171,58 +173,9 @@ public static class RookBuild
             }
             Debug.Log("[RookBuild] static batching marked " + marked + " renderers, skipped " + skipped + " in " + path);
             totalMarked += marked;
-            if (marked > 0)
-                BakeOcclusion(scene, path);
         }
         AssetDatabase.SaveAssets();
-        Debug.Log("[RookBuild] static batching total marked: " + totalMarked);
+        Debug.Log("[RookBuild] static batching total marked: " + totalMarked + " (occlusion culling bake disabled)");
     }
 
-    static void BakeOcclusion(UnityEngine.SceneManagement.Scene scene, string path)
-    {
-        // Inactive helper cubes that partition the school for Umbra: enable them
-        // only while baking so they act as occluders, then hide them again.
-        var blockers = new System.Collections.Generic.List<GameObject>();
-        foreach (var root in scene.GetRootGameObjects())
-        {
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
-            {
-                if (t != null && t.name == "OcclusionBlockers")
-                    blockers.Add(t.gameObject);
-            }
-        }
-        foreach (var b in blockers)
-        {
-            b.SetActive(true);
-            // The helper cubes are occluders only; make sure they carry the flag.
-            foreach (var mr in b.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                if (mr != null) GameObjectUtility.SetStaticEditorFlags(mr.gameObject, StaticEditorFlags.OccluderStatic);
-            }
-        }
-        try
-        {
-            // AssetRipper exported zeroed bake settings (smallestOccluder=0 etc.)
-            // which makes Umbra reject the job with "Invalid computation parameters".
-            StaticOcclusionCulling.SetDefaultOcclusionBakeSettings();
-            StaticOcclusionCulling.smallestOccluder = 5f;
-            StaticOcclusionCulling.smallestHole = 0.25f;
-            StaticOcclusionCulling.backfaceThreshold = 100f;
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            bool ok = StaticOcclusionCulling.Compute();
-            sw.Stop();
-            Debug.Log("[RookBuild] occlusion bake ok=" + ok + " time=" + sw.Elapsed.TotalSeconds.ToString("0.0") + "s size=" + StaticOcclusionCulling.umbraDataSize +
-                      " blockers=" + blockers.Count +
-                      " params=" + StaticOcclusionCulling.smallestOccluder + "/" + StaticOcclusionCulling.smallestHole + "/" + StaticOcclusionCulling.backfaceThreshold +
-                      " scene=" + path);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[RookBuild] occlusion bake failed for " + path + ": " + e.Message);
-        }
-        foreach (var b in blockers) if (b != null) b.SetActive(false);
-        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
-        UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
-        AssetDatabase.SaveAssets();
-    }
 }

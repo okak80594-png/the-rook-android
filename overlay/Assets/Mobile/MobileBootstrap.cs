@@ -301,6 +301,7 @@ public class MobileBootstrap : MonoBehaviour
         }
         if (displayCam != null && displayCam != cam) displayCam.targetTexture = null;
         displayCam = cam;
+        displayCam.useOcclusionCulling = false;
         if (displayCam.targetTexture != scaledRT) displayCam.targetTexture = scaledRT;
 
         EnsureDisplayCanvas();
@@ -325,7 +326,9 @@ public class MobileBootstrap : MonoBehaviour
             cam.allowDynamicResolution = false;
             cam.renderingPath = RenderingPath.Forward;
             cam.depthTextureMode = DepthTextureMode.None;
-            cam.useOcclusionCulling = true;
+            // Umbra PVS from the 1.5.6+ bake culled walls/floors out of existence.
+            // Always render the whole school without occlusion culling.
+            cam.useOcclusionCulling = false;
         }
     }
 
@@ -939,7 +942,13 @@ public class MobileBootstrap : MonoBehaviour
             bool show = gc != null;
             if (rig.activeSelf != show) rig.SetActive(show);
         }
-        if (Time.frameCount % 120 == 0) ApplyLowQuality();
+        if (Time.frameCount % 120 == 0)
+        {
+            ApplyLowQuality();
+            var cams = FindObjectsOfType<Camera>(true);
+            for (int i = 0; i < cams.Length; i++)
+                if (cams[i] != null) cams[i].useOcclusionCulling = false;
+        }
         UnityEngine.Input.simulateMouseWithTouches = true;
         if (rig != null && rig.activeSelf && panel != null)
         {
