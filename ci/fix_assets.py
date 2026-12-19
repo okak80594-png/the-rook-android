@@ -259,3 +259,34 @@ input_new = '''\t\tsimulatedKeyBuffer.Clear();
 patch_script('InputManager.cs', input_old, input_new, 'InputManager key buffer loop')
 
 print('[fix_assets] perf patches applied=%d missed=%d %s' % (perf_ok, len(perf_miss), perf_miss))
+
+# ---------------------------------------------------------------------------
+# Android port splash credit: always replace the old "made by plutonium3313"
+# splash logo with Larik22880's logo (green Discord-style "Port by Larik22880")
+# and tint the splash background to match. The image is 900x300 (3x the old
+# 300x100 logical sprite so it stays sharp on 1080p+ screens).
+splash_src = os.path.join(ASSETS, 'splash_larik22880.png')
+splash_png = os.path.join(DST, 'Assets/Texture2D/Untitled 2.png')
+splash_spr = os.path.join(DST, 'Assets/Sprite/Untitled 2.asset')
+if os.path.isfile(splash_src) and os.path.isfile(splash_spr):
+    shutil.copyfile(splash_src, splash_png)
+    sp = open(splash_spr, encoding='utf-8').read()
+    sp = re.sub(r'(\n  m_Rect:\n    serializedVersion: 2\n    x: 0\n    y: 0\n    width: )\d+(\n    height: )\d+',
+                r'\g<1>900\g<2>300', sp, count=1)
+    sp = re.sub(r'(  m_PixelsToUnits: )[\d.]+', r'\g<1>300', sp, count=1)
+    sp = re.sub(r'(    textureRect:\n      serializedVersion: 2\n      x: 0\n      y: 0\n      width: )\d+(\n      height: )\d+',
+                r'\g<1>900\g<2>300', sp, count=1)
+    sp = re.sub(r'uvTransform: \{x: \d+, y: \d+, z: \d+, w: \d+\}',
+                'uvTransform: {x: 100, y: 450, z: 100, w: 150}', sp, count=1)
+    open(splash_spr, 'w', encoding='utf-8').write(sp)
+    ps_path = os.path.join(DST, 'ProjectSettings/ProjectSettings.asset')
+    ps = open(ps_path, encoding='utf-8').read()
+    logo_entry = '  - logo: {fileID: 21300000, guid: cf73d4c95e8f55b4e806a124e2b6c2a0, type: 2}\n    duration: 3'
+    if 'cf73d4c95e8f55b4e806a124e2b6c2a0' not in ps:
+        ps = ps.replace('  m_VirtualRealitySplashScreen:', logo_entry + '\n  m_VirtualRealitySplashScreen:', 1)
+    ps = re.sub(r'm_SplashScreenBackgroundColor: \{[^}]*\}',
+                'm_SplashScreenBackgroundColor: {r: 0.2627451, g: 0.7098039, b: 0.5058824, a: 1}', ps, count=1)
+    open(ps_path, 'w', encoding='utf-8').write(ps)
+    print('[fix_assets] splash credit -> Port by Larik22880 (900x300, green background)')
+else:
+    print('[fix_assets] WARN splash credit assets not found, keeping original splash')
