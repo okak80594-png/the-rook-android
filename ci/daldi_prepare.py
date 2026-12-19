@@ -426,6 +426,12 @@ if nps != ps:
 else:
     log('WARNING defaultCursor not patched')
 
+# ------------------------------------------------ builder script
+editor_dir = os.path.join(ASSETS, 'Editor')
+os.makedirs(editor_dir, exist_ok=True)
+shutil.copyfile(os.path.join(HERE, 'DaldiBuild.cs'), os.path.join(editor_dir, 'DaldiBuild.cs'))
+log('copied DaldiBuild.cs -> Assets/Editor/DaldiBuild.cs')
+
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay')
 ov_count = 0

@@ -165,6 +165,17 @@ def resolve_via_registry(name, rng):
 def main():
     os.makedirs(OUT, exist_ok=True)
     done = {}
+    # preload packages already present in OUT (builtins copied from Unity image)
+    for n in sorted(os.listdir(OUT)):
+        pj_path = os.path.join(OUT, n, 'package.json')
+        if os.path.isfile(pj_path):
+            try:
+                pj = json.loads(open(pj_path, errors='replace').read())
+                pname = pj.get('name', n)
+                done[pname] = pj.get('version', '?')
+                log('preloaded', pname, done[pname])
+            except Exception as e:
+                log('preload fail', n, repr(e))
     skipped = set()
     queue = deque(PINNED.items())
     seen_jobs = set()
