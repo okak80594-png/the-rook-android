@@ -2,6 +2,7 @@
 set -uo pipefail
 LC=/opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client
 PROJECT=/project/ExportedProject
+BUILD_METHOD="${BUILD_METHOD:-RookBuild.PerformBuild}"
 if "$LC" --help 2>&1 | grep -q -- '--include-personal'; then
   FLAGS="--activate-all --include-personal"
 else
@@ -31,7 +32,7 @@ RC=1
 for attempt in 1 2 3 4 5; do
   BLOG=$(mktemp)
   xvfb-run -a -s "-screen 0 1280x1024x24" unity-editor -nographics -quit -batchmode -accept-apiupdate -logFile /dev/stdout \
-    -projectPath "$PROJECT" -buildTarget Android -executeMethod RookBuild.PerformBuild 2>&1 | tee "$BLOG"
+    -projectPath "$PROJECT" -buildTarget Android -executeMethod "$BUILD_METHOD" 2>&1 | tee "$BLOG"
   RC=${PIPESTATUS[0]}
   echo "=== BUILD ATTEMPT $attempt EXIT $RC"
   if [ "$RC" -eq 0 ]; then break; fi
