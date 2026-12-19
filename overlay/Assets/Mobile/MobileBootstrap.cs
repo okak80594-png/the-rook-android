@@ -109,19 +109,14 @@ public class MobileBootstrap : MonoBehaviour
         QualitySettings.antiAliasing = 0;
         QualitySettings.shadows = ShadowQuality.Disable;
         QualitySettings.shadowDistance = 0f;
-        QualitySettings.masterTextureLimit = 0;
-        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
         QualitySettings.pixelLightCount = 1;
         QualitySettings.softParticles = false;
         QualitySettings.realtimeReflectionProbes = false;
-        QualitySettings.lodBias = 1f;
+        QualitySettings.lodBias = 0.25f;
         QualitySettings.maximumLODLevel = 0;
         RenderSettings.fog = false;
         Application.targetFrameRate = TargetFps;
-        Physics.autoSyncTransforms = false;
-        Physics.reuseCollisionCallbacks = true;
-        Time.fixedDeltaTime = 0.0333333f;
-        Time.maximumDeltaTime = 0.1f;
     }
 
     void Awake()
@@ -137,26 +132,6 @@ public class MobileBootstrap : MonoBehaviour
     void Start()
     {
         StartCoroutine(DeferredApply());
-    }
-
-    void OnApplicationFocus(bool hasFocus)
-    {
-        if (hasFocus)
-        {
-            ApplyLowQuality();
-            refreshRequested = false;
-            RequestMaxRefreshRate();
-        }
-    }
-
-    void OnApplicationPause(bool paused)
-    {
-        if (!paused)
-        {
-            ApplyLowQuality();
-            refreshRequested = false;
-            RequestMaxRefreshRate();
-        }
     }
 
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -188,7 +163,6 @@ public class MobileBootstrap : MonoBehaviour
         CleanupExtraEventSystems();
         ApplyLowQuality();
         CaptureRefreshRate();
-        RequestMaxRefreshRate();
         CaptureScreen();
         var canvases = FindObjectsOfType<Canvas>(true);
         for (int i = 0; i < canvases.Length; i++)
@@ -230,61 +204,6 @@ public class MobileBootstrap : MonoBehaviour
             if (hz > 1.0 && hz < 240.0) refreshHz = (float)hz;
         }
         catch (Exception) { }
-    }
-
-    static bool refreshRequested;
-    static int refreshAttempts;
-
-    static void RequestMaxRefreshRate()
-    {
-        if (refreshRequested) return;
-        if (Application.platform != RuntimePlatform.Android) { refreshRequested = true; return; }
-        try
-        {
-            var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-            var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
-            if (activity == null) return;
-            var window = activity.Call<AndroidJavaObject>("getWindow");
-            var attrs = window.Call<AndroidJavaObject>("getAttributes");
-            var wm = activity.Call<AndroidJavaObject>("getWindowManager");
-            var display = wm.Call<AndroidJavaObject>("getDefaultDisplay");
-            var modes = display.Call<AndroidJavaObject[]>("getSupportedModes");
-            if (modes == null || modes.Length == 0) return;
-            int dw = display.Call<int>("getWidth");
-            int dh = display.Call<int>("getHeight");
-            int bestId = -1;
-            float bestHz = 0f;
-            bool bestNative = false;
-            for (int i = 0; i < modes.Length; i++)
-            {
-                var m = modes[i];
-                if (m == null) continue;
-                float hz = m.Call<float>("getRefreshRate");
-                int mw = m.Call<int>("getPhysicalWidth");
-                int mh = m.Call<int>("getPhysicalHeight");
-                bool native = (mw == dw && mh == dh) || (mw == dh && mh == dw);
-                if (bestId < 0 || (native && !bestNative) || (native == bestNative && hz > bestHz + 0.05f))
-                {
-                    bestId = m.Call<int>("getModeId");
-                    bestHz = hz;
-                    bestNative = native;
-                }
-            }
-            if (bestId >= 0)
-            {
-                attrs.Set("preferredDisplayModeId", bestId);
-                window.Call("setAttributes", attrs);
-                Debug.Log("[Rook-Mobile] display mode requested id=" + bestId + " hz=" + bestHz.ToString("0.0") + " native=" + bestNative);
-                refreshRequested = true;
-            }
-        }
-        catch (Exception e)
-        {
-            refreshAttempts++;
-            if (refreshAttempts <= 3)
-                Debug.LogWarning("[Rook-Mobile] refresh request failed: " + e.Message);
-            if (refreshAttempts >= 12) refreshRequested = true;
-        }
     }
 
     void EnsureDisplayCanvas()
@@ -424,8 +343,6 @@ public class MobileBootstrap : MonoBehaviour
             {
                 string n = t.Name;
                 bad = n == "DebugScript"
-                    || n == "ClickIndicator"
-                    || n == "CursorControllerScript"
                     || n.IndexOf("PostProcess", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("Bloom", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("Crumple", StringComparison.OrdinalIgnoreCase) >= 0
@@ -749,8 +666,9 @@ public class MobileBootstrap : MonoBehaviour
                 itemButton = t.GetComponent<Button>();
                 if (itemButton != null)
                 {
+                    // Only the manual touch hit-test below triggers UseItem. Never
+                    // attach an onClick listener too, otherwise one tap fires twice.
                     itemButton.onClick = new Button.ButtonClickedEvent();
-                    itemButton.onClick.AddListener(OnItemButtonClick);
                     itemButton.interactable = true;
                 }
                 itemButtonImage = t.GetComponentInChildren<RawImage>(true);
@@ -832,14 +750,14 @@ public class MobileBootstrap : MonoBehaviour
         if (key != KeyCode.None) inputManager.SimulateKey(key);
     }
 
-    void OnItemButtonClick()
-    {
-        TriggerUseItem();
-    }
+    static float lastTriggerUseTime = -10f;
 
     void TriggerUseItem()
     {
         if (gc == null || Time.timeScale == 0f) return;
+        float now = Time.unscaledTime;
+        if (now - lastTriggerUseTime < 0.2f) return;
+        lastTriggerUseTime = now;
         try
         {
             if (useItemMethod == null)
@@ -1020,7 +938,7 @@ public class MobileBootstrap : MonoBehaviour
             bool show = gc != null;
             if (rig.activeSelf != show) rig.SetActive(show);
         }
-        if (Time.frameCount % 30 == 0) { ApplyLowQuality(); RequestMaxRefreshRate(); }
+        if (Time.frameCount % 120 == 0) ApplyLowQuality();
         UnityEngine.Input.simulateMouseWithTouches = true;
         if (rig != null && rig.activeSelf && panel != null)
         {

@@ -260,24 +260,46 @@ patch_script('InputManager.cs', input_old, input_new, 'InputManager key buffer l
 
 print('[fix_assets] perf patches applied=%d missed=%d %s' % (perf_ok, len(perf_miss), perf_miss))
 
+patch_script('GameControllerScript.cs', '\tprivate void UseItem()\n\t{\n\t\tif (item[itemSelected] == 0)\n\t\t{\n\t\t\treturn;\n\t\t}\n', '\tprivate float lastUseItemTime = -10f;\n\n\tprivate void UseItem()\n\t{\n\t\tif (item[itemSelected] == 0)\n\t\t{\n\t\t\treturn;\n\t\t}\n\t\tfloat nowUseTime = Time.unscaledTime;\n\t\tif (nowUseTime - lastUseItemTime < 0.2f)\n\t\t{\n\t\t\treturn;\n\t\t}\n\t\tlastUseItemTime = nowUseTime;\n', 'GameController UseItem debounce 0.2s')
+
 # ---------------------------------------------------------------------------
-# Android port splash credit: always replace the old "made by plutonium3313"
-# splash logo with Larik22880's logo (green Discord-style "Port by Larik22880")
-# and tint the splash background to match. The image is 900x300 (3x the old
-# 300x100 logical sprite so it stays sharp on 1080p+ screens).
+# Android port splash credit: always show Larik22880's actual photo instead of
+# the old "made by plutonium3313" splash sprite. Keep the original splash
+# background (black). The photo is 412x208; use PixelsToUnits=208 so its world
+# height is 1.0, exactly the old 300x100@100 sprite height, fitting inside the
+# same splash logo slot without stretching or going fullscreen.
 splash_src = os.path.join(ASSETS, 'splash_larik22880.png')
 splash_png = os.path.join(DST, 'Assets/Texture2D/Untitled 2.png')
 splash_spr = os.path.join(DST, 'Assets/Sprite/Untitled 2.asset')
 if os.path.isfile(splash_src) and os.path.isfile(splash_spr):
     shutil.copyfile(splash_src, splash_png)
+    im_w, im_h = 412, 208
+    ppu = 208
+    hw = im_w / float(ppu) / 2.0
+    hh = im_h / float(ppu) / 2.0
     sp = open(splash_spr, encoding='utf-8').read()
     sp = re.sub(r'(\n  m_Rect:\n    serializedVersion: 2\n    x: 0\n    y: 0\n    width: )\d+(\n    height: )\d+',
-                r'\g<1>900\g<2>300', sp, count=1)
-    sp = re.sub(r'(  m_PixelsToUnits: )[\d.]+', r'\g<1>300', sp, count=1)
+                r'\g<1>%d\g<2>%d' % (im_w, im_h), sp, count=1)
+    sp = re.sub(r'(  m_PixelsToUnits: )[\d.]+', r'\g<1>%d' % ppu, sp, count=1)
     sp = re.sub(r'(    textureRect:\n      serializedVersion: 2\n      x: 0\n      y: 0\n      width: )\d+(\n      height: )\d+',
-                r'\g<1>900\g<2>300', sp, count=1)
+                r'\g<1>%d\g<2>%d' % (im_w, im_h), sp, count=1)
     sp = re.sub(r'uvTransform: \{x: \d+, y: \d+, z: \d+, w: \d+\}',
-                'uvTransform: {x: 100, y: 450, z: 100, w: 150}', sp, count=1)
+                'uvTransform: {x: %d, y: %d, z: %d, w: %d}' % (ppu, im_w // 2, ppu, im_h // 2), sp, count=1)
+    # Packed quad vertex data: 12 position floats (x,y,z per vertex) then 8 UV
+    # floats. Only the X half-extent changes (was +/-1.5 for the 3x1 old logo).
+    import struct
+    vh = re.search(r'_typelessdata: ([0-9a-f]+)', sp)
+    if vh:
+        raw = bytearray(bytes.fromhex(vh.group(1)))
+        for vi in range(4):
+            off = vi * 12
+            x = struct.unpack_from('<f', raw, off)[0]
+            struct.pack_into('<f', raw, off, hw if x > 0 else -hw)
+        sp = sp.replace(vh.group(1), raw.hex(), 1)
+    sp = re.sub(r'  m_PhysicsShape:\n  - - \{[^\n]*\}\n(?:    - \{[^\n]*\}\n)+',
+                '  m_PhysicsShape:\n  - - {x: %s, y: %s}\n    - {x: %s, y: %s}\n    - {x: %s, y: %s}\n    - {x: %s, y: %s}\n' % (
+                    ('%.7f' % -hw), ('%.7f' % hh), ('%.7f' % -hw), ('%.7f' % -hh),
+                    ('%.7f' % hw), ('%.7f' % -hh), ('%.7f' % hw), ('%.7f' % hh)), sp, count=1)
     open(splash_spr, 'w', encoding='utf-8').write(sp)
     ps_path = os.path.join(DST, 'ProjectSettings/ProjectSettings.asset')
     ps = open(ps_path, encoding='utf-8').read()
@@ -285,8 +307,8 @@ if os.path.isfile(splash_src) and os.path.isfile(splash_spr):
     if 'cf73d4c95e8f55b4e806a124e2b6c2a0' not in ps:
         ps = ps.replace('  m_VirtualRealitySplashScreen:', logo_entry + '\n  m_VirtualRealitySplashScreen:', 1)
     ps = re.sub(r'm_SplashScreenBackgroundColor: \{[^}]*\}',
-                'm_SplashScreenBackgroundColor: {r: 0.2627451, g: 0.7098039, b: 0.5058824, a: 1}', ps, count=1)
+                'm_SplashScreenBackgroundColor: {r: 0, g: 0, b: 0, a: 1}', ps, count=1)
     open(ps_path, 'w', encoding='utf-8').write(ps)
-    print('[fix_assets] splash credit -> Port by Larik22880 (900x300, green background)')
+    print('[fix_assets] splash credit -> Port by Larik22880 actual photo (412x208 @208ppu, black background)')
 else:
     print('[fix_assets] WARN splash credit assets not found, keeping original splash')
