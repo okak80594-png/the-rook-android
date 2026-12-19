@@ -1,5 +1,7 @@
 name: Build Cpp2IL fork
 on:
+  push:
+    branches: [cpp2il-build]
   workflow_dispatch:
 jobs:
   build:
