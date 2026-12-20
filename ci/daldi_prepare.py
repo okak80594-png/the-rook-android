@@ -446,4 +446,15 @@ if os.path.isdir(ov):
             ov_count += 1
 log('overlay files copied:', ov_count)
 
+# ------------------------------------------------ Android port splash credit
+# Second splash logo: replace the original modder credit with the port credit
+# (ci/assets/splash_larik22880.png), see ci/daldi_splash.py for the details.
+try:
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import daldi_splash
+    daldi_splash.patch(PROJ)
+except Exception as exc:  # a broken splash must not kill the whole build
+    log('WARNING splash credit not patched:', repr(exc))
+
 log('=== PREPARE DONE ===')
