@@ -121,7 +121,7 @@ public class GameControllerScript : MonoBehaviour
 
 	public AudioSource tutorBaldi;
 
-	private AudioSource audioDevice;
+	public AudioSource audioDevice;
 
 	public AudioClip aud_Soda;
 
