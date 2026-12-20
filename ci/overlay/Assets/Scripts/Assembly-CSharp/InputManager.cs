@@ -186,6 +186,10 @@ public class InputManager : Singleton<InputManager>
 			}
 		}
 		MoveInput = _move.ReadValue<Vector2>();
+		if (DaldiMobileInput.Move.sqrMagnitude > 0.0001f)
+		{
+			MoveInput = DaldiMobileInput.Move;
+		}
 		// ISIL uncertain: the original discards the result of IsPressed()
 		_run.IsPressed();
 		float num = Input.GetAxis("Mouse ScrollWheel");
@@ -197,6 +201,10 @@ public class InputManager : Singleton<InputManager>
 
 	public bool GetSlotDown(int slotID)
 	{
+		if (DaldiMobileInput.ConsumeSlot(slotID))
+		{
+			return true;
+		}
 		switch (slotID)
 		{
 		case 0:
@@ -216,16 +224,32 @@ public class InputManager : Singleton<InputManager>
 
 	public bool GetActionDown(string actionName)
 	{
+		if (DaldiMobileInput.ConsumeDown(actionName))
+		{
+			return true;
+		}
 		return CheckInput(actionName).WasPressedThisFrame();
 	}
 
 	public bool GetAction(string actionName)
 	{
+		if (actionName == "Run" && DaldiMobileInput.RunToggle)
+		{
+			return true;
+		}
+		if (DaldiMobileInput.IsHeld(actionName))
+		{
+			return true;
+		}
 		return CheckInput(actionName).IsPressed();
 	}
 
 	public bool GetActionUp(string actionName)
 	{
+		if (DaldiMobileInput.ConsumeUp(actionName))
+		{
+			return true;
+		}
 		return CheckInput(actionName).WasReleasedThisFrame();
 	}
 

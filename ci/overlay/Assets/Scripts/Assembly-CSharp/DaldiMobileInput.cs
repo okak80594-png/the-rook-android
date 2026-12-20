@@ -1,0 +1,123 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// Virtual input state fed by the runtime touch controls and read by the
+// restored Daldi scripts (InputManager / PlayerScript / click interactions).
+public static class DaldiMobileInput
+{
+	public static Vector2 Move;
+	public static float LookDeltaX;
+	public static bool RunToggle;
+
+	private static readonly Dictionary<string, bool> down = new Dictionary<string, bool>();
+	private static readonly Dictionary<string, bool> held = new Dictionary<string, bool>();
+	private static readonly Dictionary<string, bool> up = new Dictionary<string, bool>();
+	private static readonly bool[] slotDown = new bool[5];
+	private static int primaryClickFrame = -1;
+
+	public static void SetAction(string action, bool isDown)
+	{
+		if (string.IsNullOrEmpty(action))
+		{
+			return;
+		}
+		if (isDown)
+		{
+			bool wasHeld;
+			held.TryGetValue(action, out wasHeld);
+			if (!wasHeld)
+			{
+				down[action] = true;
+			}
+			held[action] = true;
+			up[action] = false;
+		}
+		else
+		{
+			bool wasHeld;
+			if (held.TryGetValue(action, out wasHeld) && wasHeld)
+			{
+				up[action] = true;
+			}
+			held[action] = false;
+		}
+	}
+
+	public static bool ConsumeDown(string action)
+	{
+		bool value;
+		if (action != null && down.TryGetValue(action, out value) && value)
+		{
+			down[action] = false;
+			return true;
+		}
+		return false;
+	}
+
+	public static bool IsHeld(string action)
+	{
+		bool value;
+		return action != null && held.TryGetValue(action, out value) && value;
+	}
+
+	public static bool ConsumeUp(string action)
+	{
+		bool value;
+		if (action != null && up.TryGetValue(action, out value) && value)
+		{
+			up[action] = false;
+			return true;
+		}
+		return false;
+	}
+
+	public static void PressSlot(int index)
+	{
+		if (index >= 0 && index < slotDown.Length)
+		{
+			slotDown[index] = true;
+		}
+	}
+
+	public static bool ConsumeSlot(int index)
+	{
+		if (index >= 0 && index < slotDown.Length && slotDown[index])
+		{
+			slotDown[index] = false;
+			return true;
+		}
+		return false;
+	}
+
+	public static void TriggerPrimaryClick()
+	{
+		primaryClickFrame = Time.frameCount;
+	}
+
+	public static bool PrimaryClickFrame()
+	{
+		return primaryClickFrame == Time.frameCount;
+	}
+
+	public static float ConsumeLookX()
+	{
+		float value = LookDeltaX;
+		LookDeltaX = 0f;
+		return value;
+	}
+
+	public static void ClearAll()
+	{
+		Move = Vector2.zero;
+		LookDeltaX = 0f;
+		RunToggle = false;
+		down.Clear();
+		held.Clear();
+		up.Clear();
+		for (int i = 0; i < slotDown.Length; i++)
+		{
+			slotDown[i] = false;
+		}
+		primaryClickFrame = -1;
+	}
+}

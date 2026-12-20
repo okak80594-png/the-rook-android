@@ -191,7 +191,8 @@ public class PlayerScript : MonoBehaviour
 			return;
 		}
 		this.playerRotation.eulerAngles = new Vector3(this.playerRotation.eulerAngles.x, this.playerRotation.eulerAngles.y, this.fliparoo);
-		this.playerRotation.eulerAngles = this.playerRotation.eulerAngles + Vector3.up * Input.GetAxis("Mouse X") * this.mouseSensitivity * Time.timeScale * this.flipaturn;
+		float lookX = Input.GetAxis("Mouse X") + DaldiMobileInput.ConsumeLookX() * 0.16f;
+		this.playerRotation.eulerAngles = this.playerRotation.eulerAngles + Vector3.up * lookX * this.mouseSensitivity * Time.timeScale * this.flipaturn;
 		base.transform.rotation = this.playerRotation;
 	}
 

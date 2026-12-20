@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using UnityEngine;
 
 public class DoorScript : MonoBehaviour
@@ -40,6 +42,10 @@ public class DoorScript : MonoBehaviour
 
 	private AudioSource myAudio;
 
+	private BoxCollider barrierBox;
+
+	private BoxCollider invisibleBox;
+
 	public bool DoorLocked => bDoorLocked;
 
 	public float openTime { get; private set; }
@@ -47,6 +53,70 @@ public class DoorScript : MonoBehaviour
 	private void Start()
 	{
 		myAudio = GetComponent<AudioSource>();
+		barrierBox = EnsureSolidBox(barrier);
+		invisibleBox = EnsureSolidBox(invisibleBarrier);
+		SetBarrierEnabled(!bDoorOpen);
+	}
+
+	private static BoxCollider EnsureSolidBox(MeshCollider meshCollider)
+	{
+		if (meshCollider == null)
+		{
+			return null;
+		}
+		BoxCollider box = meshCollider.GetComponent<BoxCollider>();
+		if (box == null)
+		{
+			box = meshCollider.gameObject.AddComponent<BoxCollider>();
+		}
+		Vector3 size = new Vector3(1f, 1f, 0.25f);
+		Vector3 center = Vector3.zero;
+		try
+		{
+			PropertyInfo sharedMeshProp = typeof(MeshCollider).GetProperty("sharedMesh", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			Mesh mesh = sharedMeshProp != null && sharedMeshProp.CanRead ? sharedMeshProp.GetValue(meshCollider, null) as Mesh : null;
+			if (mesh != null)
+			{
+				Bounds b = mesh.bounds;
+				size = new Vector3(Mathf.Max(0.05f, b.size.x), Mathf.Max(0.05f, b.size.y), Mathf.Max(0.25f, b.size.z));
+				center = b.center;
+			}
+			PropertyInfo sizeProp = typeof(BoxCollider).GetProperty("size", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			if (sizeProp != null && sizeProp.CanWrite)
+			{
+				sizeProp.SetValue(box, size, null);
+			}
+			PropertyInfo centerProp = typeof(BoxCollider).GetProperty("center", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			if (centerProp != null && centerProp.CanWrite)
+			{
+				centerProp.SetValue(box, center, null);
+			}
+		}
+		catch (Exception)
+		{
+		}
+		box.isTrigger = false;
+		return box;
+	}
+
+	private void SetBarrierEnabled(bool solid)
+	{
+		if (barrier != null)
+		{
+			barrier.enabled = solid;
+		}
+		if (invisibleBarrier != null)
+		{
+			invisibleBarrier.enabled = solid;
+		}
+		if (barrierBox != null)
+		{
+			barrierBox.enabled = solid;
+		}
+		if (invisibleBox != null)
+		{
+			invisibleBox.enabled = solid;
+		}
 	}
 
 	private void Update()
@@ -69,13 +139,12 @@ public class DoorScript : MonoBehaviour
 			{
 				myAudio.PlayOneShot(doorClose);
 			}
-			barrier.enabled = true;
-			invisibleBarrier.enabled = true;
+			SetBarrierEnabled(true);
 			bDoorOpen = false;
 			inside.material = closedInside;
 			outside.material = closedOutside;
 		}
-		if (Input.GetMouseButtonDown(0) && Time.timeScale != 0f)
+		if ((Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame()) && Time.timeScale != 0f)
 		{
 			Camera main = Camera.main;
 			Ray ray = main.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f));
@@ -101,8 +170,7 @@ public class DoorScript : MonoBehaviour
 		{
 			myAudio.PlayOneShot(doorOpen);
 		}
-		barrier.enabled = false;
-		invisibleBarrier.enabled = false;
+		SetBarrierEnabled(false);
 		bDoorOpen = true;
 		inside.material = openInside;
 		outside.material = openOutside;
@@ -115,8 +183,7 @@ public class DoorScript : MonoBehaviour
 		{
 			myAudio.PlayOneShot(doorClose);
 		}
-		barrier.enabled = true;
-		invisibleBarrier.enabled = true;
+		SetBarrierEnabled(true);
 		bDoorOpen = false;
 		inside.material = closedInside;
 		outside.material = closedOutside;

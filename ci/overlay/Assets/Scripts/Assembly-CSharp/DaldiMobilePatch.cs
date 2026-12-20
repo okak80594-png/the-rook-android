@@ -31,6 +31,7 @@ public static class DaldiMobilePatch
 	private static bool itemTextRaycastDisabled;
 	private static float nextSlotsSearch;
 	private static float nextControllerSearch;
+	private static float nextUiFix;
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 	private static void Init()
@@ -88,6 +89,8 @@ public static class DaldiMobilePatch
 		itemTextRaycastDisabled = false;
 		nextSlotsSearch = 0f;
 		nextControllerSearch = 0f;
+		nextUiFix = 0f;
+		DaldiMobileInput.ClearAll();
 	}
 
 	private static void EnsureRunner()
@@ -100,10 +103,61 @@ public static class DaldiMobilePatch
 		go.hideFlags = HideFlags.HideInHierarchy;
 		UnityEngine.Object.DontDestroyOnLoad(go);
 		runner = go.AddComponent<DaldiMobileRuntimeRunner>();
+		go.AddComponent<DaldiMobileControls>();
+	}
+
+	private static void ForceResolution()
+	{
+		try
+		{
+			if (Screen.width != 1280 || Screen.height != 720)
+			{
+				Screen.SetResolution(1280, 720, true);
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static void NormalizeUi()
+	{
+		CanvasScaler[] scalers = UnityEngine.Object.FindObjectsOfType<CanvasScaler>(true);
+		for (int i = 0; i < scalers.Length; i++)
+		{
+			CanvasScaler scaler = scalers[i];
+			if (scaler == null)
+			{
+				continue;
+			}
+			Canvas canvas = scaler.GetComponent<Canvas>();
+			if (canvas != null && canvas.renderMode == RenderMode.WorldSpace)
+			{
+				continue;
+			}
+			if (scaler.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize)
+			{
+				scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+			}
+			if (scaler.referenceResolution.x != 1280f || scaler.referenceResolution.y != 720f)
+			{
+				scaler.referenceResolution = new Vector2(1280f, 720f);
+			}
+			if (scaler.screenMatchMode != CanvasScaler.ScreenMatchMode.MatchWidthOrHeight)
+			{
+				scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+			}
+			if (Mathf.Abs(scaler.matchWidthOrHeight - 1f) > 0.001f)
+			{
+				scaler.matchWidthOrHeight = 1f;
+			}
+		}
 	}
 
 	private static void Apply()
 	{
+		ForceResolution();
+		NormalizeUi();
 		// Move the item inventory away from the top-right corner to the free
 		// area on the left, just under the notebook counter.
 		Transform slots = ResolveItemSlots();
@@ -139,6 +193,11 @@ public static class DaldiMobilePatch
 			}
 		}
 
+		if (Time.unscaledTime >= nextUiFix)
+		{
+			nextUiFix = Time.unscaledTime + 0.75f;
+			NormalizeUi();
+		}
 		ApplyMobileControlScale();
 		if (!eventSystemFixed)
 		{

@@ -42,7 +42,7 @@ public class moneyManager : MonoBehaviour
 
 	private void Update()
 	{
-		if (!Input.GetMouseButtonDown(0))
+		if (!(Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame()))
 		{
 			return;
 		}

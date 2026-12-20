@@ -42,7 +42,7 @@ public class PickupScript : MonoBehaviour
 
 	private void Update()
 	{
-		if (!Input.GetMouseButtonDown(0) || Time.timeScale == 0f || cam == null)
+		if (!(Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame()) || Time.timeScale == 0f || cam == null)
 		{
 			return;
 		}
