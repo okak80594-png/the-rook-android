@@ -1197,7 +1197,7 @@ public class GameControllerScript : MonoBehaviour
 			}
 			bool selected = box == itemBoxes[itemSelected];
 			Vector2 size = selected ? new Vector2(43f, 43f) : new Vector2(32f, 32f);
-			box.DOSizeDelta(size, 0.5f).SetEase(Ease.OutCubic);
+			box.sizeDelta = size;
 		}
 		UpdateItemName();
 	}
@@ -1658,7 +1658,7 @@ public class GameControllerScript : MonoBehaviour
 		{
 			Knockout.gameObject.SetActive(true);
 			Knockout.fillAmount = 0f;
-			Knockout.DOFillAmount(1f, 0.5f);
+			Knockout.fillAmount = 1f;
 			yield return new WaitForSeconds(1.75f);
 			Knockout.gameObject.SetActive(false);
 		}
