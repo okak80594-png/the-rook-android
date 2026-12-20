@@ -27,6 +27,7 @@ public static class DaldiMobilePatch
 	private static readonly HashSet<int> scaledControls = new HashSet<int>();
 
 	private static bool anySlotHandlerAttached;
+	private static bool eventSystemFixed;
 	private static bool itemTextRaycastDisabled;
 	private static float nextSlotsSearch;
 	private static float nextControllerSearch;
@@ -40,6 +41,7 @@ public static class DaldiMobilePatch
 			hooked = true;
 		}
 		EnsureRunner();
+		ApplyFrameRate();
 		ResetSceneState();
 		Apply();
 	}
@@ -47,8 +49,29 @@ public static class DaldiMobilePatch
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
 		EnsureRunner();
+		ApplyFrameRate();
 		ResetSceneState();
 		Apply();
+	}
+
+	private static void ApplyFrameRate()
+	{
+		try
+		{
+			PropertyInfo vsync = typeof(QualitySettings).GetProperty("vSyncCount", BindingFlags.Public | BindingFlags.Static);
+			if (vsync != null && vsync.CanWrite)
+			{
+				vsync.SetValue(null, 0, null);
+			}
+			PropertyInfo target = typeof(Application).GetProperty("targetFrameRate", BindingFlags.Public | BindingFlags.Static);
+			if (target != null && target.CanWrite)
+			{
+				target.SetValue(null, 90, null);
+			}
+		}
+		catch (Exception)
+		{
+		}
 	}
 
 	private static void ResetSceneState()
@@ -61,6 +84,7 @@ public static class DaldiMobilePatch
 		mobileCanvases.Clear();
 		scaledControls.Clear();
 		anySlotHandlerAttached = false;
+		eventSystemFixed = false;
 		itemTextRaycastDisabled = false;
 		nextSlotsSearch = 0f;
 		nextControllerSearch = 0f;
@@ -95,6 +119,7 @@ public static class DaldiMobilePatch
 			ResolveGameController();
 			EnsureItemSlotInteraction();
 		}
+		EnsureEventSystem();
 	}
 
 	// Called periodically by the hidden runner. Cheap when everything is set up.
@@ -115,6 +140,10 @@ public static class DaldiMobilePatch
 		}
 
 		ApplyMobileControlScale();
+		if (!eventSystemFixed)
+		{
+			EnsureEventSystem();
+		}
 
 		// Item slot/GameController polling only matters once an inventory exists;
 		// avoids repeated scene scans in menu-only scenes.
@@ -625,30 +654,61 @@ public static class DaldiMobilePatch
 
 	private static void EnsureEventSystem()
 	{
-		if (!anySlotHandlerAttached)
+		if (eventSystemFixed)
 		{
 			return;
 		}
-		if (EventSystem.current != null)
+		EventSystem existing = EventSystem.current;
+		if (existing == null)
 		{
-			return;
+			existing = FindObjectIncludingInactive<EventSystem>();
 		}
-		EventSystem existing = FindObjectIncludingInactive<EventSystem>();
-		if (existing != null)
+		if (existing == null)
 		{
-			if (!existing.gameObject.activeInHierarchy)
+			if (!anySlotHandlerAttached)
 			{
-				existing.gameObject.SetActive(true);
+				return;
 			}
-			if (!existing.enabled)
-			{
-				existing.enabled = true;
-			}
+			GameObject go = new GameObject("EventSystem");
+			go.AddComponent<EventSystem>();
+			go.AddComponent<StandaloneInputModule>();
+			eventSystemFixed = true;
 			return;
 		}
-		GameObject go = new GameObject("EventSystem");
-		go.AddComponent<EventSystem>();
-		go.AddComponent<StandaloneInputModule>();
+		bool hadInputSystemModule = false;
+		MonoBehaviour[] modules = existing.GetComponents<MonoBehaviour>();
+		for (int i = 0; i < modules.Length; i++)
+		{
+			MonoBehaviour mb = modules[i];
+			if (mb != null && mb.GetType().Name == "InputSystemUIInputModule")
+			{
+				if (mb.enabled)
+				{
+					mb.enabled = false;
+				}
+				hadInputSystemModule = true;
+			}
+		}
+		StandaloneInputModule standalone = existing.GetComponent<StandaloneInputModule>();
+		if (standalone == null)
+		{
+			standalone = existing.gameObject.AddComponent<StandaloneInputModule>();
+		}
+		standalone.enabled = true;
+		if (!existing.gameObject.activeSelf)
+		{
+			existing.gameObject.SetActive(true);
+		}
+		if (!existing.enabled)
+		{
+			existing.enabled = true;
+		}
+		if (hadInputSystemModule)
+		{
+			existing.gameObject.SetActive(false);
+			existing.gameObject.SetActive(true);
+		}
+		eventSystemFixed = true;
 	}
 
 	private static int ParseTrailingIndex(string name)

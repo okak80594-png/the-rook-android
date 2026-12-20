@@ -4,10 +4,31 @@ using UnityEngine;
 
 public class SaveLoadSystem : MonoBehaviour
 {
+	public static SaveLoadSystem Instance;
+
 	public PlayerData Data = new PlayerData();
+
+	public static SaveLoadSystem Get()
+	{
+		if (Instance != null)
+		{
+			return Instance;
+		}
+		SaveLoadSystem existing = UnityEngine.Object.FindObjectOfType<SaveLoadSystem>();
+		if (existing != null)
+		{
+			Instance = existing;
+			return existing;
+		}
+		GameObject go = new GameObject("SaveLoadSystem");
+		UnityEngine.Object.DontDestroyOnLoad(go);
+		Instance = go.AddComponent<SaveLoadSystem>();
+		return Instance;
+	}
 
 	private void Awake()
 	{
+		Instance = this;
 		Load("Save", true);
 	}
 
@@ -55,6 +76,14 @@ public class SaveLoadSystem : MonoBehaviour
 			return;
 		}
 		File.Delete(text);
+	}
+
+	private void OnDestroy()
+	{
+		if (Instance == this)
+		{
+			Instance = null;
+		}
 	}
 
 	private string Encrypt(string thing)
