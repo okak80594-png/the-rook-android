@@ -66,7 +66,12 @@ Shader "Shader Graphs/WaveShaderTEST"
             }
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 texCol = SAMPLE_TEXTURE2D(_Texture, sampler_Texture, IN.uv);
+                float t = _Time.y * _waveSpeed;
+                float amp = 0.03 * _waveIntensity;
+                float2 waveUV = IN.uv + float2(
+                    sin(IN.uv.y * 11.0 + t * 2.1) + sin(IN.uv.x * 5.0 - t * 1.3),
+                    cos(IN.uv.x * 9.0 + t * 1.7) + cos(IN.uv.y * 4.0 - t * 1.1)) * amp;
+                half4 texCol = SAMPLE_TEXTURE2D(_Texture, sampler_Texture, waveUV);
                 half3 col = texCol.rgb * _Color.rgb;
                 if (_AlphaClip > 0.5)
                 {

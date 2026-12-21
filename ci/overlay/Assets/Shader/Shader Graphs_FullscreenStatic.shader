@@ -17,19 +17,39 @@ Shader "Shader Graphs/FullscreenStatic"
             Cull Off
             Blend Off
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            TEXTURE2D(_BlitTexture);
+            SAMPLER(sampler_LinearClamp);
+            uniform float4 _BlitScaleBias;
             CBUFFER_START(UnityPerMaterial)
                 half _Blending;
                 half _Speed;
                 half _Resolution;
             CBUFFER_END
+            struct Attributes
+            {
+                uint vertexID : SV_VertexID;
+            };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 texcoord : TEXCOORD0;
+            };
+            Varyings Vert(Attributes input)
+            {
+                Varyings output;
+                output.positionCS = GetFullScreenTriangleVertexPosition(input.vertexID);
+                float2 uv = GetFullScreenTriangleTexCoord(input.vertexID);
+                output.texcoord = uv * _BlitScaleBias.xy + _BlitScaleBias.zw;
+                return output;
+            }
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 uv = input.texcoord.xy;
-                half4 screenCol = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
+                half4 screenCol = SAMPLE_TEXTURE2D(_BlitTexture, sampler_LinearClamp, uv);
                 half blending = saturate(_Blending);
                 if (blending <= 0.0001)
                 {

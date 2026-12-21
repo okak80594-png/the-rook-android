@@ -59,8 +59,13 @@ Shader "Shader Graphs/ImageOverlay"
             }
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 baseCol = SAMPLE_TEXTURE2D(_Base, sampler_Base, IN.uvBase);
-                half4 secCol = SAMPLE_TEXTURE2D(_Secondary, sampler_Secondary, IN.uvSec);
+                float t = _Time.y * _WaveSpeed;
+                float amp = 0.022 * _WaveIntensity;
+                float2 waveUV = float2(
+                    sin(IN.uvBase.y * 10.0 + t * 2.0) + sin(IN.uvBase.x * 6.0 - t * 1.2),
+                    cos(IN.uvBase.x * 8.0 + t * 1.6) + cos(IN.uvBase.y * 5.0 - t * 1.4)) * amp;
+                half4 baseCol = SAMPLE_TEXTURE2D(_Base, sampler_Base, IN.uvBase + waveUV);
+                half4 secCol = SAMPLE_TEXTURE2D(_Secondary, sampler_Secondary, IN.uvSec + waveUV);
                 half secA = saturate(secCol.a);
                 half3 col = lerp(baseCol.rgb, secCol.rgb, secA) * _Color.rgb;
                 half3 n = normalize(IN.normalWS);

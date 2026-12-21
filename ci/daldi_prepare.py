@@ -169,6 +169,16 @@ for d in sorted(os.listdir(SCRIPTS)):
 log('package stub scripts mapped=%d unmapped=%d' % (len(guid_map), len(unmapped_pkg_stubs)))
 
 # --------------------------------------------------------------- shaders
+# URP's built-in lit shaders compile fine in CI but come out magenta at
+# runtime on the Android player (seen on Grey.mat floors). Force those
+# exported shaders through the generated unlit fallback instead: the exported
+# shader file keeps its GUID, so every material picks the fallback up without
+# touching any material asset.
+FORCED_FALLBACK_SHADERS = {
+    'Universal Render Pipeline/Simple Lit',
+    'Universal Render Pipeline/Lit',
+    'Universal Render Pipeline/Unlit',
+}
 real_shaders = {}
 for name, info in pkg_meta.items():
     for p in iter_files(info['dir'], {'.shader'}):
@@ -176,7 +186,7 @@ for name, info in pkg_meta.items():
         if not guid:
             continue
         m = re.search(r'Shader\s+"([^"]+)"', read_text(p))
-        if m:
+        if m and m.group(1) not in FORCED_FALLBACK_SHADERS:
             real_shaders.setdefault(m.group(1), guid)
 log('real package shaders:', len(real_shaders))
 
@@ -201,10 +211,13 @@ def make_fallback_shader(name, dummy):
         {col} ("Color", Color) = (1,1,1,1)
     }}
     SubShader {{
-        Tags {{ "RenderType"="Opaque" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }}
+        Tags {{ "RenderType"="TransparentCutout" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }}
         Pass {{
             Name "Unlit"
             Tags {{ "LightMode"="UniversalForward" }}
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite On
+            Cull Off
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
@@ -224,6 +237,7 @@ def make_fallback_shader(name, dummy):
             }}
             half4 frag (Varyings IN) : SV_Target {{
                 half4 c = SAMPLE_TEXTURE2D({tex}, sampler{tex}, IN.uv) * {col};
+                clip(c.a - 0.01);
                 return c;
             }}
             ENDHLSL

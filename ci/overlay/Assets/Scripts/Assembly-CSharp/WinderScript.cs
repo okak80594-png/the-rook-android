@@ -97,6 +97,22 @@ public class WinderScript : MonoBehaviour
 		{
 			outNav.enabled = false;
 		}
+		if (inner != null)
+		{
+			WinderScript w = inner.GetComponent<WinderScript>();
+			if (w != null)
+			{
+				w.boken = true;
+			}
+		}
+		if (outer != null)
+		{
+			WinderScript w2 = outer.GetComponent<WinderScript>();
+			if (w2 != null)
+			{
+				w2.boken = true;
+			}
+		}
 		if (alert && baldiScrpt != null && baldiScrpt.isActiveAndEnabled)
 		{
 			baldiScrpt.Hear(transform.position, 4f);
