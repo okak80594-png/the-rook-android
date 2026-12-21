@@ -19,6 +19,7 @@ Shader "Shader Graphs/FullscreenStatic"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half _Blending;

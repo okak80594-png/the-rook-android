@@ -16,6 +16,7 @@ Shader "Shader Graphs/FullscreenInvertColors"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
             half4 Frag(Varyings input) : SV_Target
             {
