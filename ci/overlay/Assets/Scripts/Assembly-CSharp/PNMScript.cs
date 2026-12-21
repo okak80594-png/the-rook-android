@@ -71,7 +71,7 @@ public class PNMScript : MonoBehaviour
 		Vector3 origin = transform.position + Vector3.up * 1.5f;
 		Vector3 dir = player.position - origin;
 		RaycastHit hit;
-		bool sees = Physics.Raycast(origin, dir, out hit, float.PositiveInfinity, LayerMask.GetMask("Default", "Window", "Player")) && hit.transform != null && hit.transform.CompareTag("Player");
+		bool sees = Physics.Raycast(origin, dir, out hit, float.PositiveInfinity, LayerMask.GetMask(new string[] { "Default", "Window", "Player" })) && hit.transform != null && hit.transform.CompareTag("Player");
 		if (sees && (ShakinCoolDown <= 0f || Angered))
 		{
 			db = true;
