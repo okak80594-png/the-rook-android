@@ -60,7 +60,7 @@ public class earthboundFight : MonoBehaviour
 				_003C_003E1__state = -1;
 				_003C_003E4__this.aud.PlayOneShot(_003C_003E4__this.fuckingDie);
 				_003C_003E4__this.daldin.color = Color.white;
-				DOTweenModuleUI.DOColor(_003C_003E4__this.daldin, new Color(0f, 0f, 0f, 1f), 0.5f);
+				_003C_003E4__this.daldin.color = new Color(0f, 0f, 0f, 1f); // DOTweenModuleUI stripped from export
 				_003C_003E2__current = new WaitForSecondsRealtime(0.5f);
 				_003C_003E1__state = 1;
 				return true;
