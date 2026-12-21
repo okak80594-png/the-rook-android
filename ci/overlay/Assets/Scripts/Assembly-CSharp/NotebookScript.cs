@@ -54,7 +54,7 @@ public class NotebookScript : MonoBehaviour
 				}
 			}
 		}
-		if ((Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame()) && Time.timeScale != 0f)
+		if (DaldiMobileInput.PrimaryClickDown() && Time.timeScale != 0f)
 		{
 			Ray ray = Camera.main.ScreenPointToRay(new Vector3((float)(Screen.width / 2), (float)(Screen.height / 2), 0f));
 			RaycastHit raycastHit;

@@ -144,7 +144,7 @@ public class DoorScript : MonoBehaviour
 			inside.material = closedInside;
 			outside.material = closedOutside;
 		}
-		if ((Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame()) && Time.timeScale != 0f)
+		if (DaldiMobileInput.PrimaryClickDown() && Time.timeScale != 0f)
 		{
 			Camera main = Camera.main;
 			Ray ray = main.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f));

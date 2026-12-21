@@ -13,15 +13,11 @@ namespace DaldisHouseUD.DialogueSystem
 			{
 				return true;
 			}
-			if (Input.GetMouseButtonDown(0))
+			if (DaldiMobileInput.PrimaryClickDown())
 			{
 				return true;
 			}
 			if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began)
-			{
-				return true;
-			}
-			if (DaldiMobileInput.PrimaryClickFrame())
 			{
 				return true;
 			}

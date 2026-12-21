@@ -33,7 +33,7 @@ public class SlenderManPageScript : MonoBehaviour
 
 	private void Update()
 	{
-		if (!Input.GetMouseButtonDown(0) || Time.timeScale == 0f || cam == null)
+		if (!DaldiMobileInput.PrimaryClickDown() || Time.timeScale == 0f || cam == null)
 		{
 			return;
 		}

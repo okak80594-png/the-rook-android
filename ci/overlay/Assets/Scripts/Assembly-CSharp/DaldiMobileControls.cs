@@ -5,9 +5,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // Control Freak 2 runtime bootstrap for Daldi's House:
-//  - uses the CF2 rig prefab (visible joystick, right-side look trackpad and
-//    visible action buttons)
-//  - adds visible USE (UseItem) and DROP buttons
+//  - uses the CF2 rig prefab (visible joystick, invisible full-screen drag
+//    look trackpad and compact action buttons)
+//  - adds visible ITEM (UseItem / right-click) and DROP buttons
 //  - feeds Android touches into CF2's TouchControlPanel
 //  - exposes five INVISIBLE item-slot touch zones on the right, aligned with
 //    the original HUD item slots
@@ -15,7 +15,7 @@ using UnityEngine.UI;
 [DefaultExecutionOrder(-10000)]
 public sealed class DaldiMobileControls : MonoBehaviour
 {
-	private const float LookGain = 900f; // CF2 universal Mouse X * 0.1 -> 90 deg per 4 cm
+	private const float LookGain = 0.35f; // ~35 deg per 4 cm swipe at sensitivity 2
 
 	private GameObject rigGo;
 	private InputRig rig;
@@ -158,6 +158,7 @@ public sealed class DaldiMobileControls : MonoBehaviour
 
 		SetupDaldiControls(panelT);
 		ConfigureVisibleControls();
+		ApplyCompactLayout();
 		EnsureLookPadVisual();
 
 		if (panel != null)
@@ -230,11 +231,11 @@ public sealed class DaldiMobileControls : MonoBehaviour
 		{
 			if (useTb == null)
 			{
-				useTb = CloneButton(visibleSource, panelT, "DaldiUseButton", new Vector2(-62.6f, 150f), new Vector2(75f, 75f), "USE");
+				useTb = CloneButton(visibleSource, panelT, "DaldiUseButton", new Vector2(-90f, 38f), new Vector2(42f, 42f), "ITEM");
 			}
 			if (dropTb == null)
 			{
-				dropTb = CloneButton(visibleSource, panelT, "DaldiDropButton", new Vector2(-162.3f, 150f), new Vector2(75f, 75f), "DROP");
+				dropTb = CloneButton(visibleSource, panelT, "DaldiDropButton", new Vector2(-136f, 38f), new Vector2(34f, 34f), "DROP");
 			}
 		}
 	}
@@ -295,7 +296,7 @@ public sealed class DaldiMobileControls : MonoBehaviour
 			Text text = labelGo.GetComponent<Text>();
 			text.font = GetUiFont();
 			text.text = labelText;
-			text.fontSize = 20;
+			text.fontSize = Mathf.Clamp(Mathf.RoundToInt(size.x / 4f), 9, 14);
 			text.fontStyle = FontStyle.Bold;
 			text.alignment = TextAnchor.MiddleCenter;
 			text.color = Color.white;
@@ -304,7 +305,7 @@ public sealed class DaldiMobileControls : MonoBehaviour
 			text.verticalOverflow = VerticalWrapMode.Overflow;
 			Shadow shadow = labelGo.AddComponent<Shadow>();
 			shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
-			shadow.effectDistance = new Vector2(1.2f, -1.2f);
+			shadow.effectDistance = new Vector2(0.8f, -0.8f);
 		}
 		if (visibleButton)
 		{
@@ -348,6 +349,7 @@ public sealed class DaldiMobileControls : MonoBehaviour
 
 	private void EnsureLookPadVisual()
 	{
+		// Look is drag-anywhere: no visible LOOK pad or label.
 		if (trackPad == null)
 		{
 			return;
@@ -355,63 +357,101 @@ public sealed class DaldiMobileControls : MonoBehaviour
 		Transform existing = trackPad.transform.Find("LookPadVisual");
 		if (existing != null)
 		{
-			existing.gameObject.SetActive(true);
-			return;
+			existing.gameObject.SetActive(false);
+			Destroy(existing.gameObject);
 		}
-		Sprite circle = null;
-		if (interactionTb != null)
+	}
+
+	private void ApplyCompactLayout()
+	{
+		if (trackPad != null)
 		{
-			Transform bg = interactionTb.transform.Find("Image");
-			if (bg != null)
+			RectTransform trt = trackPad.transform as RectTransform;
+			if (trt != null)
 			{
-				Image bgImage = bg.GetComponent<Image>();
-				if (bgImage != null)
-				{
-					circle = bgImage.sprite;
-				}
+				trt.anchorMin = Vector2.zero;
+				trt.anchorMax = Vector2.one;
+				trt.pivot = new Vector2(0.5f, 0.5f);
+				trt.offsetMin = Vector2.zero;
+				trt.offsetMax = Vector2.zero;
+				trt.anchoredPosition = Vector2.zero;
+				trt.sizeDelta = Vector2.zero;
+				trt.localScale = Vector3.one;
+			}
+			// Larger depth loses hit-test against buttons/zones at depth 0.
+			Vector3 lp = trackPad.transform.localPosition;
+			lp.z = 5f;
+			trackPad.transform.localPosition = lp;
+		}
+
+		Transform region = panel != null ? panel.transform.Find("Joystick-Region") : null;
+		if (region != null)
+		{
+			SetRect(region as RectTransform, new Vector2(0f, 0f), new Vector2(50f, 50f), 84f);
+			Transform joy = region.Find("Joystick");
+			if (joy != null)
+			{
+				SetRect(joy as RectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, 84f);
 			}
 		}
 
-		GameObject padGo = new GameObject("LookPadVisual");
-		padGo.AddComponent<RectTransform>();
-		padGo.AddComponent<Image>();
-		padGo.transform.SetParent(trackPad.transform, false);
-		RectTransform prt = (RectTransform)padGo.transform;
-		prt.anchorMin = new Vector2(0.5f, 0.5f);
-		prt.anchorMax = new Vector2(0.5f, 0.5f);
-		prt.pivot = new Vector2(0.5f, 0.5f);
-		prt.anchoredPosition = Vector2.zero;
-		prt.sizeDelta = new Vector2(118f, 118f);
-		prt.localScale = Vector3.one;
-		Image padImage = padGo.GetComponent<Image>();
-		padImage.sprite = circle;
-		padImage.color = new Color(1f, 1f, 1f, 0.24f);
-		padImage.raycastTarget = false;
-		padImage.preserveAspect = true;
+		ResizeButtonVisuals(interactionTb, 42f, 30f, new Vector2(1f, 0f), new Vector2(-42f, 38f));
+		ResizeButtonVisuals(useTb, 42f, 0f, new Vector2(1f, 0f), new Vector2(-90f, 38f));
+		ResizeButtonVisuals(dropTb, 34f, 0f, new Vector2(1f, 0f), new Vector2(-136f, 38f));
+		ResizeButtonVisuals(runTb, 32f, 27f, new Vector2(1f, 0f), new Vector2(-42f, 82f));
+		ResizeButtonVisuals(mirrorTb, 32f, 27f, new Vector2(1f, 0f), new Vector2(-82f, 82f));
+		ResizeButtonVisuals(pauseTb, 26f, 0f, new Vector2(0f, 1f), new Vector2(24f, -24f));
+	}
 
-		GameObject textGo = new GameObject("Label");
-		textGo.AddComponent<RectTransform>();
-		textGo.AddComponent<Text>();
-		textGo.transform.SetParent(padGo.transform, false);
-		RectTransform trt = (RectTransform)textGo.transform;
-		trt.anchorMin = Vector2.zero;
-		trt.anchorMax = Vector2.one;
-		trt.offsetMin = Vector2.zero;
-		trt.offsetMax = Vector2.zero;
-		trt.localScale = Vector3.one;
-		Text text = textGo.GetComponent<Text>();
-		text.font = GetUiFont();
-		text.text = "LOOK";
-		text.fontSize = 17;
-		text.fontStyle = FontStyle.Bold;
-		text.alignment = TextAnchor.MiddleCenter;
-		text.color = new Color(1f, 1f, 1f, 0.65f);
-		text.raycastTarget = false;
-		text.horizontalOverflow = HorizontalWrapMode.Overflow;
-		text.verticalOverflow = VerticalWrapMode.Overflow;
-		Shadow shadow = textGo.AddComponent<Shadow>();
-		shadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
-		shadow.effectDistance = new Vector2(1.2f, -1.2f);
+	private static void SetRect(RectTransform rt, Vector2 anchor, Vector2 pos, float size)
+	{
+		if (rt == null)
+		{
+			return;
+		}
+		rt.anchorMin = anchor;
+		rt.anchorMax = anchor;
+		rt.pivot = new Vector2(0.5f, 0.5f);
+		rt.anchoredPosition = pos;
+		rt.sizeDelta = new Vector2(size, size);
+		rt.localScale = Vector3.one;
+	}
+
+	private static void ResizeButtonVisuals(TouchButton tb, float size, float spriteSize, Vector2 anchor, Vector2 pos)
+	{
+		if (tb == null)
+		{
+			return;
+		}
+		SetRect(tb.transform as RectTransform, anchor, pos, size);
+		Transform root = tb.transform;
+		for (int i = 0; i < root.childCount; i++)
+		{
+			Transform ch = root.GetChild(i);
+			if (ch == null || !ch.gameObject.activeSelf)
+			{
+				continue;
+			}
+			RectTransform crt = ch as RectTransform;
+			if (crt == null || ch.name == "Label")
+			{
+				continue;
+			}
+			bool stretched = !Mathf.Approximately(crt.anchorMin.x, crt.anchorMax.x) || !Mathf.Approximately(crt.anchorMin.y, crt.anchorMax.y);
+			if (stretched)
+			{
+				crt.offsetMin = Vector2.zero;
+				crt.offsetMax = Vector2.zero;
+				continue;
+			}
+			crt.anchorMin = new Vector2(0.5f, 0.5f);
+			crt.anchorMax = new Vector2(0.5f, 0.5f);
+			crt.pivot = new Vector2(0.5f, 0.5f);
+			crt.anchoredPosition = Vector2.zero;
+			float s = ch.name.EndsWith("-Sprite") ? (spriteSize > 0f ? spriteSize : size * 0.72f) : size;
+			crt.sizeDelta = new Vector2(s, s);
+			crt.localScale = Vector3.one;
+		}
 	}
 
 	// Make sure the look trackpad is tested last so touches on visible buttons
@@ -678,6 +718,9 @@ public sealed class DaldiMobileControls : MonoBehaviour
 			zone.pivot = new Vector2(0.5f, 0.5f);
 			zone.anchoredPosition = offset;
 			zone.sizeDelta = size;
+			Vector3 zlp = zone.localPosition;
+			zlp.z = 0f;
+			zone.localPosition = zlp;
 		}
 		if (!controlsReordered)
 		{

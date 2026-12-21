@@ -72,7 +72,7 @@ public class ProjectileScript : MonoBehaviour
 		{
 			sprite.color = new Color(1f, 1f, 1f, 1f);
 		}
-		if (pickedUp && (Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame()) && Time.timeScale != 0f)
+		if (pickedUp && DaldiMobileInput.PrimaryClickDown() && Time.timeScale != 0f)
 		{
 			pickedUp = false;
 			if (CurType != null && aud != null)

@@ -29,7 +29,7 @@ public class BasicCamera : MonoBehaviour
 		{
 			tempShakeAmount = 0f;
 		}
-		x -= CF2Input.GetAxis("Mouse Y") * 900f * Sens * Time.timeScale;
+		x -= CF2Input.GetAxis("Mouse Y") * 0.35f * Sens * Time.timeScale;
 		x = Mathf.Clamp(x, -90f, 90f);
 		float targetTilt = CF2Input.GetAxis("Strafe") * TiltAmount;
 		curTilt = Mathf.Lerp(curTilt, targetTilt, 0.25f);

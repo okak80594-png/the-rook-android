@@ -22,7 +22,7 @@ public class gregorisShopController : MonoBehaviour
 
 	private void OnTriggerStay(Collider other)
 	{
-		if (Time.timeScale != 0f && other != null && other.CompareTag("Player") && Input.GetMouseButtonDown(0))
+		if (Time.timeScale != 0f && other != null && other.CompareTag("Player") && DaldiMobileInput.PrimaryClickDown())
 		{
 			OpenShop();
 		}

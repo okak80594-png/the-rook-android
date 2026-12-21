@@ -100,6 +100,23 @@ public static class DaldiMobileInput
 		return primaryClickFrame == Time.frameCount;
 	}
 
+	// Unified "left click / Interact" for world scripts. On mobile Android
+	// synthesizes legacy Mouse0 events for EVERY touch (including ITEM, HUD
+	// slots, joystick), which caused double triggers and instant item use.
+	// On mobile only the CF2 Interaction button may produce primary clicks.
+	public static bool PrimaryClickDown()
+	{
+		if (PrimaryClickFrame())
+		{
+			return true;
+		}
+		if (Application.isMobilePlatform || Input.touchSupported)
+		{
+			return false;
+		}
+		return Input.GetMouseButtonDown(0);
+	}
+
 	public static float ConsumeLookX()
 	{
 		float value = LookDeltaX;

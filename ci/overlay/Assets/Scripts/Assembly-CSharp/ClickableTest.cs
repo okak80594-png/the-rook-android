@@ -8,7 +8,7 @@ public class ClickableTest : MonoBehaviour
 
 	private void Update()
 	{
-		if (Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame())
+		if (DaldiMobileInput.PrimaryClickDown())
 		{
 			if (Camera.main == null)
 			{

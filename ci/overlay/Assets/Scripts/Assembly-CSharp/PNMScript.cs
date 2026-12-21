@@ -37,7 +37,7 @@ public class PNMScript : MonoBehaviour
 			if (PeanutStatus != null) PeanutStatus.value = shakeProgress;
 			if (ClickingCool <= 0f)
 			{
-				if (Input.GetMouseButtonDown(0))
+				if (DaldiMobileInput.PrimaryClickDown())
 				{
 					shakeProgress += Time.deltaTime * 14f;
 					ClickingCool = 0.05f;
