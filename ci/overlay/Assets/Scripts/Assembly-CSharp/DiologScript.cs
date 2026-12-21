@@ -109,7 +109,7 @@ public class DiologScript : MonoBehaviour
 				return true;
 			}
 			_003C_003E7__wrap3 = null;
-			_003C_003E2__current = new WaitUntil(() => Input.GetKeyDown("return") || Input.GetKeyDown("enter"));
+			_003C_003E2__current = new WaitUntil(() => Input.GetKeyDown("return") || Input.GetKeyDown("enter") || DaldiMobileInput.PrimaryClickFrame());
 			_003C_003E1__state = 2;
 			return true;
 		}
@@ -211,7 +211,7 @@ public class DiologScript : MonoBehaviour
 				return true;
 			}
 			_003C_003E7__wrap1 = null;
-			_003C_003E2__current = new WaitUntil(() => Input.GetKeyDown("return") || Input.GetKeyDown("enter"));
+			_003C_003E2__current = new WaitUntil(() => Input.GetKeyDown("return") || Input.GetKeyDown("enter") || DaldiMobileInput.PrimaryClickFrame());
 			_003C_003E1__state = 2;
 			return true;
 		}

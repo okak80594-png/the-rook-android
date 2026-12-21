@@ -91,7 +91,8 @@ public static class DaldiMobileInput
 
 	public static void TriggerPrimaryClick()
 	{
-		primaryClickFrame = Time.frameCount;
+		// Triggered from the CF2 LateUpdate snapshot, consumed by Update next frame.
+		primaryClickFrame = Time.frameCount + 1;
 	}
 
 	public static bool PrimaryClickFrame()

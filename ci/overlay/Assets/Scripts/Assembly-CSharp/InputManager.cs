@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using ControlFreak2;
 
 public class InputManager : Singleton<InputManager>
 {
@@ -192,7 +193,7 @@ public class InputManager : Singleton<InputManager>
 		}
 		// ISIL uncertain: the original discards the result of IsPressed()
 		_run.IsPressed();
-		float num = Input.GetAxis("Mouse ScrollWheel");
+		float num = CF2Input.GetAxis("Mouse ScrollWheel");
 		if (num != 0f)
 		{
 			m_OnScrollEvent?.Invoke(num > 0f);

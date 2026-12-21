@@ -185,7 +185,7 @@ public class OptionsManager : MonoBehaviour
 			}
 		}
 		fullscreen.isOn = Screen.fullScreen;
-		if (resDrop != null && reses != null && resDrop.value >= 0 && resDrop.value < reses.Length)
+		if (!Application.isMobilePlatform && resDrop != null && reses != null && resDrop.value >= 0 && resDrop.value < reses.Length)
 		{
 			Resolution res = reses[resDrop.value];
 			Screen.SetResolution(res.width, res.height, fullscreen.isOn);

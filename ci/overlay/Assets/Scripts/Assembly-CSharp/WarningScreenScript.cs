@@ -11,7 +11,7 @@ public class WarningScreenScript : MonoBehaviour
 		{
 			return;
 		}
-		if (Input.anyKeyDown || Input.GetMouseButtonDown(0) || Input.touchCount > 0)
+		if (Input.anyKeyDown || Input.GetMouseButtonDown(0) || Input.touchCount > 0 || DaldiMobileInput.PrimaryClickFrame())
 		{
 			loading = true;
 			SceneManager.LoadScene("PtSaveFiles");

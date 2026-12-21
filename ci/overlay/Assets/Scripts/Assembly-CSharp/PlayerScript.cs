@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Cinemachine;
+using ControlFreak2;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.UI;
@@ -191,7 +192,7 @@ public class PlayerScript : MonoBehaviour
 			return;
 		}
 		this.playerRotation.eulerAngles = new Vector3(this.playerRotation.eulerAngles.x, this.playerRotation.eulerAngles.y, this.fliparoo);
-		float lookX = Input.GetAxis("Mouse X") + DaldiMobileInput.ConsumeLookX() * 0.16f;
+		float lookX = DaldiMobileInput.ConsumeLookX();
 		this.playerRotation.eulerAngles = this.playerRotation.eulerAngles + Vector3.up * lookX * this.mouseSensitivity * Time.timeScale * this.flipaturn;
 		base.transform.rotation = this.playerRotation;
 	}
@@ -202,8 +203,12 @@ public class PlayerScript : MonoBehaviour
 		{
 			return _Input.MoveInput;
 		}
-		float x = Input.GetAxis("Strafe");
-		float y = Input.GetAxis("Forward");
+		if (DaldiMobileInput.Move.sqrMagnitude > 0.0001f)
+		{
+			return DaldiMobileInput.Move;
+		}
+		float x = CF2Input.GetAxis("Strafe");
+		float y = CF2Input.GetAxis("Forward");
 		if (Mathf.Abs(x) < 0.01f && Mathf.Abs(y) < 0.01f)
 		{
 			if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) y += 1f;
@@ -220,7 +225,7 @@ public class PlayerScript : MonoBehaviour
 		{
 			return _Input.GetAction("Run");
 		}
-		return Input.GetKey(KeyCode.LeftShift) || Input.GetButton("Run");
+		return DaldiMobileInput.RunToggle || CF2Input.GetButton("Run") || Input.GetKey(KeyCode.LeftShift);
 	}
 
 	private void PlayerMove()

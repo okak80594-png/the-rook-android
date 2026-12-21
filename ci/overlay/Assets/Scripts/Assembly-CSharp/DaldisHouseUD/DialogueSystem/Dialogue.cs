@@ -21,6 +21,10 @@ namespace DaldisHouseUD.DialogueSystem
 			{
 				return true;
 			}
+			if (DaldiMobileInput.PrimaryClickFrame())
+			{
+				return true;
+			}
 			return false;
 		}
 

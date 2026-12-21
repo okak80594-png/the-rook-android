@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using DaldisHouseUD;
 using DG.Tweening;
+using ControlFreak2;
 using FluidMidi;
 using GameJolt.API;
 using TMPro;
@@ -644,7 +645,7 @@ public class GameControllerScript : MonoBehaviour
 			{
 				UseItem();
 			}
-			float scroll = Input.GetAxis("Mouse ScrollWheel") * 10f;
+			float scroll = CF2Input.GetAxis("Mouse ScrollWheel") * 10f;
 			int scrollSteps = (int)(-Mathf.Round(scroll));
 			if (scrollSteps != 0)
 			{

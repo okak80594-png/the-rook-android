@@ -189,7 +189,7 @@ public class SaveFileMenuController : MonoBehaviour
 				}
 			}
 		}
-		else if (Input.anyKeyDown || Input.touchCount > 0 || Input.GetMouseButtonDown(0))
+		else if (Input.anyKeyDown || Input.touchCount > 0 || Input.GetMouseButtonDown(0) || DaldiMobileInput.PrimaryClickFrame())
 		{
 			Intro();
 		}

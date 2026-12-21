@@ -1,4 +1,5 @@
 using UnityEngine;
+using ControlFreak2;
 
 public class CameraScript : MonoBehaviour
 {
@@ -46,7 +47,8 @@ public class CameraScript : MonoBehaviour
 	{
 		if (ps != null)
 		{
-			float moveSpeed = (ps.stamina > 0f && Input.GetButton("Run")) ? ps.runSpeed : ps.walkSpeed;
+			bool runHeld = ps._Input != null ? ps._Input.GetAction("Run") : (DaldiMobileInput.RunToggle || CF2Input.GetButton("Run"));
+			float moveSpeed = (ps.stamina > 0f && runHeld) ? ps.runSpeed : ps.walkSpeed;
 			timer += Time.deltaTime * moveSpeed * ps.SpeedMultiplier * 0.3f;
 			bool moving = ps._Input != null && ps._Input.MoveInput.sqrMagnitude > 0.0001f;
 			if (moving && Time.timeScale != 0f)

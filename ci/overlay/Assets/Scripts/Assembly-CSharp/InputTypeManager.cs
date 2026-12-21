@@ -22,7 +22,7 @@ public class InputTypeManager : MonoBehaviour
 
 	private void Update()
 	{
-		if (Input.touchCount > 0 && !usingTouch)
+		if ((Input.touchCount > 0 || DaldiMobileInput.PrimaryClickFrame()) && !usingTouch)
 		{
 			usingTouch = true;
 			return;

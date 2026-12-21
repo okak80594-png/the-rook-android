@@ -1,4 +1,5 @@
 using UnityEngine;
+using ControlFreak2;
 
 public class PlayerMovement : MonoBehaviour
 {
@@ -35,7 +36,7 @@ public class PlayerMovement : MonoBehaviour
 
 	private void Update()
 	{
-		running = Input.GetButton("Run");
+		running = DaldiMobileInput.RunToggle || CF2Input.GetButton("Run");
 		MouseMove();
 		PlayerMove();
 		StaminaUpdate();
@@ -44,7 +45,7 @@ public class PlayerMovement : MonoBehaviour
 	private void MouseMove()
 	{
 		Vector3 euler = transform.rotation.eulerAngles;
-		euler.y += Input.GetAxis("Mouse X") * mouseSensitivity * Time.deltaTime * Time.timeScale;
+		euler.y += DaldiMobileInput.ConsumeLookX();
 		transform.rotation = Quaternion.Euler(euler.x, euler.y, euler.z);
 	}
 
@@ -55,7 +56,16 @@ public class PlayerMovement : MonoBehaviour
 		{
 			speed = runSpeed;
 		}
-		Vector3 direction = transform.right * Input.GetAxis("Strafe") + transform.forward * Input.GetAxis("Forward");
+		Vector2 mv = DaldiMobileInput.Move;
+		if (mv.sqrMagnitude < 0.0001f)
+		{
+			mv = new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
+		}
+		if (mv.sqrMagnitude > 1f)
+		{
+			mv.Normalize();
+		}
+		Vector3 direction = transform.right * mv.x + transform.forward * mv.y;
 		sensitivity = Mathf.Clamp01(direction.magnitude);
 		Vector3 normalized = direction.normalized;
 		if (cc != null)

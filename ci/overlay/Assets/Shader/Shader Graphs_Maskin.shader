@@ -9,71 +9,103 @@ Shader "Shader Graphs/Maskin"
         _WaveIntensity ("WaveIntensity", Float) = 0
         _WaveSpeed ("WaveSpeed", Float) = 0
         _Clipping ("Clip Threshold", Range(0,1)) = 0.5
-        _Surface ("_Surface", Float) = 0
-        _Blend ("_Blend", Float) = 0
-        _AlphaClip ("_AlphaClip", Float) = 1
-        _SrcBlend ("_SrcBlend", Float) = 1
-        _DstBlend ("_DstBlend", Float) = 0
-        _ZWrite ("_ZWrite", Float) = 1
-        _ZTest ("_ZTest", Float) = 4
-        _Cull ("_Cull", Float) = 0
-        _AlphaToMask ("_AlphaToMask", Float) = 0
-        _QueueOffset ("_QueueOffset", Float) = 0
+        [HideInInspector] _Surface ("_Surface", Float) = 0
+        [HideInInspector] _Blend ("_Blend", Float) = 0
+        [HideInInspector] _AlphaClip ("_AlphaClip", Float) = 1
+        [HideInInspector] _SrcBlend ("_SrcBlend", Float) = 1
+        [HideInInspector] _DstBlend ("_DstBlend", Float) = 0
+        [ToggleUI] [HideInInspector] _ZWrite ("_ZWrite", Float) = 1
+        [HideInInspector] _ZTest ("_ZTest", Float) = 4
+        [HideInInspector] _Cull ("_Cull", Float) = 2
+        [HideInInspector] _AlphaToMask ("_AlphaToMask", Float) = 1
+        [HideInInspector] _QueueOffset ("_QueueOffset", Float) = 0
+        [HideInInspector] _QueueControl ("_QueueControl", Float) = -1
     }
     SubShader
     {
-        Tags { "RenderType"="TransparentCutout" "Queue"="AlphaTest" "RenderPipeline"="UniversalPipeline" "IgnoreProjector"="True" }
-        Cull Off
-        ZWrite On
-        ZTest LEqual
-        Blend One Zero
-        HLSLINCLUDE
-        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-        CBUFFER_START(UnityPerMaterial)
-            float4 _Base_ST;
-            float4 _Secondary_ST;
-            float4 _Mask_ST;
-            half4 _Color;
-            half _Clipping;
-        CBUFFER_END
-        TEXTURE2D(_Base); SAMPLER(sampler_Base);
-        TEXTURE2D(_Secondary); SAMPLER(sampler_Secondary);
-        TEXTURE2D(_Mask); SAMPLER(sampler_Mask);
-        ENDHLSL
+        Tags { "RenderType"="TransparentCutout" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" "IgnoreProjector"="True" }
         Pass
         {
             Name "ForwardLit"
             Tags { "LightMode"="UniversalForward" }
+            Blend [_SrcBlend] [_DstBlend]
+            Cull [_Cull]
+            ZWrite [_ZWrite]
+            ZTest [_ZTest]
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 normalWS : TEXCOORD1; };
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float4 _Base_ST;
+                float4 _Secondary_ST;
+                float4 _Mask_ST;
+                half4 _Color;
+                half _Clipping;
+                half _Surface;
+                half _AlphaClip;
+                half _WaveIntensity;
+                half _WaveSpeed;
+            CBUFFER_END
+            TEXTURE2D(_Base); SAMPLER(sampler_Base);
+            TEXTURE2D(_Secondary); SAMPLER(sampler_Secondary);
+            TEXTURE2D(_Mask); SAMPLER(sampler_Mask);
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+            };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uvBase : TEXCOORD0;
+                float2 uvSec : TEXCOORD1;
+                float2 uvMask : TEXCOORD2;
+                float3 normalWS : TEXCOORD3;
+            };
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
                 OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
-                OUT.uv = IN.uv;
+                OUT.uvBase = TRANSFORM_TEX(IN.uv, _Base);
+                OUT.uvSec = TRANSFORM_TEX(IN.uv, _Secondary);
+                OUT.uvMask = TRANSFORM_TEX(IN.uv, _Mask);
                 return OUT;
             }
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 baseCol = SAMPLE_TEXTURE2D(_Base, sampler_Base, TRANSFORM_TEX(IN.uv, _Base));
-                half4 secCol = SAMPLE_TEXTURE2D(_Secondary, sampler_Secondary, TRANSFORM_TEX(IN.uv, _Secondary));
-                half4 maskCol = SAMPLE_TEXTURE2D(_Mask, sampler_Mask, TRANSFORM_TEX(IN.uv, _Mask));
-                half3 col = baseCol.rgb * _Color.rgb;
-                half a = maskCol.a;
-                col = lerp(col, secCol.rgb * _Color.rgb, saturate(secCol.a));
-                a = max(a, secCol.a);
-                half threshold = max(0.05, _Clipping - 0.15);
-                clip(a - threshold);
+                half4 baseCol = SAMPLE_TEXTURE2D(_Base, sampler_Base, IN.uvBase);
+                half4 secCol = SAMPLE_TEXTURE2D(_Secondary, sampler_Secondary, IN.uvSec);
+                half4 maskCol = SAMPLE_TEXTURE2D(_Mask, sampler_Mask, IN.uvMask);
+
+                half3 tint = _Color.rgb;
+                half3 baseRGB = baseCol.rgb * tint;
+                half3 secRGB = secCol.rgb * tint;
+
+                // The mask uses RGB luminance: white = show wall/base, black = opening.
+                half wallA = saturate(maskCol.r);
+                half secA = saturate(secCol.a);
+                half alpha = max(wallA, secA);
+                half3 col = lerp(baseRGB, secRGB, secA);
+
+                if (_AlphaClip > 0.5)
+                {
+                    clip(alpha - max(0.001, _Clipping));
+                }
+
                 half3 n = normalize(IN.normalWS);
-                Light mainLight = GetMainLight();
-                half ndl = saturate(dot(n, mainLight.direction) * 0.5 + 0.5);
-                half3 lighting = lerp(half3(0.78,0.78,0.78), half3(1.05,1.05,1.05), ndl);
-                return half4(col * lighting, 1.0);
+                half ndl = saturate(dot(n, _MainLightPosition.xyz) * 0.5 + 0.5);
+                half3 lighting = lerp(half3(0.80, 0.80, 0.80), half3(1.04, 1.04, 1.04), ndl);
+                half3 lit = col * lighting;
+
+                if (_Surface > 0.5)
+                {
+                    // Premultiplied transparent path (Blend One OneMinusSrcAlpha).
+                    return half4(lit * alpha, alpha);
+                }
+                return half4(lit, 1.0);
             }
             ENDHLSL
         }

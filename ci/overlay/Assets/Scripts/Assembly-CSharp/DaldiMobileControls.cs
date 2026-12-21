@@ -1,510 +1,687 @@
-using System;
+using System.Collections.Generic;
+using ControlFreak2;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Runtime touch overlay: visible joystick, look pad and action buttons plus
-// five INVISIBLE touch zones for selecting item slots 1-5.
+// Control Freak 2 runtime bootstrap for Daldi's House:
+//  - uses the CF2 rig prefab (visible joystick, right-side look trackpad and
+//    visible action buttons)
+//  - adds visible USE (UseItem) and DROP buttons
+//  - feeds Android touches into CF2's TouchControlPanel
+//  - exposes five INVISIBLE item-slot touch zones on the right, aligned with
+//    the original HUD item slots
+//  - bridges CF2 axes/buttons to DaldiMobileInput for the restored scripts.
 [DefaultExecutionOrder(-10000)]
 public sealed class DaldiMobileControls : MonoBehaviour
 {
-	private static Sprite circleSprite;
-	private static Font uiFont;
+	private const float LookGain = 900f; // CF2 universal Mouse X * 0.1 -> 90 deg per 4 cm
 
-	private GameObject canvasGo;
-	private RectTransform canvasRt;
-	private RectTransform joyBase;
-	private RectTransform joyKnob;
-	private RectTransform lookBase;
-	private RectTransform lookKnob;
+	private GameObject rigGo;
+	private InputRig rig;
+	private TouchControlPanel panel;
+	private RectTransform panelRect;
+	private Canvas canvas;
 
-	private readonly RectTransform[] buttonRoots = new RectTransform[5];
-	private readonly Image[] buttonFills = new Image[5];
-	private readonly string[] buttonActions = new string[] { "UseItem", "Interact", null, "Pause", "Drop" };
-	private readonly int[] buttonFingers = new int[] { -1, -1, -1, -1, -1 };
-	private readonly RectTransform[] slotZones = new RectTransform[5];
-	private readonly Color[] buttonBaseColors = new Color[5];
+	private TouchJoystick joystick;
+	private TouchTrackPad trackPad;
+	private TouchButton interactionTb;
+	private TouchButton mirrorTb;
+	private TouchButton runTb;
+	private TouchButton pauseTb;
+	private TouchButton useTb;
+	private TouchButton dropTb;
+	private readonly TouchButton[] itemTbs = new TouchButton[5];
+	private readonly RectTransform[] itemRects = new RectTransform[5];
 
-	private readonly Color buttonIdleColor = new Color(0.12f, 0.16f, 0.22f, 0.72f);
-	private readonly Color buttonPressedColor = new Color(0.25f, 0.90f, 0.85f, 0.92f);
-	private readonly Color runIdleColor = new Color(0.15f, 0.35f, 0.55f, 0.78f);
-	private readonly Color runActiveColor = new Color(0.20f, 0.88f, 0.45f, 0.92f);
-
-	private bool built;
-	private bool canvasVisible;
-	private float nextVisibilityCheck;
+	private bool rigReady;
+	private bool controlsAdded;
+	private bool controlsReordered;
+	private bool prevInteractPressed;
 	private int lastSceneHandle = -999999;
-	private int joyFinger = -1;
-	private int lookFinger = -1;
-	private Vector2 lookLastPos;
+	private float nextSlotsAlign;
+	private float nextReorder;
+	private float nextVisibilityPoll;
+	private readonly HashSet<int> activeTouches = new HashSet<int>();
+	private readonly List<int> staleTouches = new List<int>();
 
 	private void Awake()
 	{
-		Build();
-		SetCanvasVisible(false);
+		BuildRig();
+		if (rigGo != null)
+		{
+			rigGo.SetActive(false);
+		}
 	}
 
 	private void OnDisable()
 	{
-		ReleaseAll();
+		ReleaseTouches();
+		DaldiMobileInput.ClearAll();
+	}
+
+	private void ReleaseTouches()
+	{
+		if (panel != null && activeTouches.Count > 0)
+		{
+			foreach (int id in activeTouches)
+			{
+				TouchControlPanel.SystemTouchEventData d = new TouchControlPanel.SystemTouchEventData();
+				d.id = id;
+				d.pos = Vector2.zero;
+				d.cam = null;
+				d.isMouseEvent = false;
+				panel.OnSystemTouchEnd(d);
+			}
+		}
+		activeTouches.Clear();
+	}
+
+	private void BuildRig()
+	{
+		if (rigReady)
+		{
+			return;
+		}
+		rigReady = true;
+
+		GameObject prefab = Resources.Load<GameObject>("CF2-Rig");
+		if (prefab == null)
+		{
+			Debug.LogError("[Daldi-Mobile] Resources/CF2-Rig.prefab missing");
+			return;
+		}
+
+		rigGo = Instantiate(prefab, transform);
+		rigGo.name = "CF2-Rig";
+		rigGo.transform.localPosition = Vector3.zero;
+		rigGo.transform.localRotation = Quaternion.identity;
+		rigGo.transform.localScale = Vector3.one;
+
+		Transform canvasT = rigGo.transform.Find("CF2-Canvas");
+		if (canvasT != null)
+		{
+			canvasT.localPosition = Vector3.zero;
+			canvasT.localRotation = Quaternion.identity;
+			canvasT.localScale = Vector3.one;
+			canvas = canvasT.GetComponent<Canvas>();
+			if (canvas != null)
+			{
+				canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+				canvas.sortingOrder = 100;
+			}
+			CanvasScaler scaler = canvasT.GetComponent<CanvasScaler>();
+			if (scaler != null)
+			{
+				scaler.enabled = true;
+				scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+				scaler.referenceResolution = new Vector2(480f, 270f);
+				scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+				scaler.matchWidthOrHeight = 1f;
+				scaler.referencePixelsPerUnit = 100f;
+			}
+		}
+
+		Transform panelT = rigGo.transform.Find("CF2-Canvas/CF2-Panel");
+		if (panelT == null)
+		{
+			Debug.LogError("[Daldi-Mobile] CF2-Panel missing");
+			return;
+		}
+		panelRect = panelT as RectTransform;
+		panel = panelT.GetComponent<TouchControlPanel>();
+		TouchControlPanelUnityUiAddOn addon = panelT.GetComponent<TouchControlPanelUnityUiAddOn>();
+		if (addon != null)
+		{
+			addon.enabled = false;
+		}
+		if (panel != null)
+		{
+			panel.InvalidateHierarchy();
+		}
+		rig = rigGo.GetComponent<InputRig>();
+		if (rig == null)
+		{
+			rig = rigGo.GetComponentInParent<InputRig>();
+		}
+
+		joystick = FindControl<TouchJoystick>(panelT, "Joystick-Region/Joystick");
+		if (joystick == null)
+		{
+			joystick = panelT.GetComponentInChildren<TouchJoystick>(true);
+		}
+		trackPad = panelT.GetComponentInChildren<TouchTrackPad>(true);
+		interactionTb = GetButton(panelT, "Interaction");
+		mirrorTb = GetButton(panelT, "Mirror");
+		runTb = GetButton(panelT, "Run");
+		pauseTb = GetButton(panelT, "Pause");
+
+		SetupDaldiControls(panelT);
+		ConfigureVisibleControls();
+		EnsureLookPadVisual();
+
+		if (panel != null)
+		{
+			panel.InvalidateHierarchy();
+		}
+		ReorderControls();
+	}
+
+	private static T FindControl<T>(Transform root, string path) where T : Component
+	{
+		if (root == null)
+		{
+			return null;
+		}
+		Transform t = root.Find(path);
+		return t != null ? t.GetComponent<T>() : null;
+	}
+
+	private static TouchButton GetButton(Transform root, string name)
+	{
+		if (root == null)
+		{
+			return null;
+		}
+		Transform t = root.Find(name);
+		return t != null ? t.GetComponent<TouchButton>() : null;
+	}
+
+	private void SetupDaldiControls(Transform panelT)
+	{
+		if (controlsAdded)
+		{
+			return;
+		}
+		controlsAdded = true;
+
+		// Existing invisible item buttons: slots 1..3. Clone for slots 4..5.
+		itemTbs[0] = GetButton(panelT, "Item0");
+		itemTbs[1] = GetButton(panelT, "Item1");
+		itemTbs[2] = GetButton(panelT, "Item2");
+		TouchButton itemSource = itemTbs[0] != null ? itemTbs[0] : itemTbs[1];
+		if (itemSource != null)
+		{
+			if (itemTbs[3] == null)
+			{
+				itemTbs[3] = CloneButton(itemSource, panelT, "Item3", Vector2.zero, new Vector2(34.65f, 36.38f), null);
+			}
+			if (itemTbs[4] == null)
+			{
+				itemTbs[4] = CloneButton(itemSource, panelT, "Item4", Vector2.zero, new Vector2(34.65f, 36.38f), null);
+			}
+		}
+		for (int i = 0; i < itemTbs.Length; i++)
+		{
+			TouchButton tb = itemTbs[i];
+			if (tb == null)
+			{
+				continue;
+			}
+			tb.toggle = false;
+			tb.pressBinding.Clear();
+			tb.pressBinding.Enable();
+			itemRects[i] = tb.transform as RectTransform;
+		}
+
+		// Visible UseItem / Drop buttons cloned from the Interaction button.
+		TouchButton visibleSource = interactionTb != null ? interactionTb : mirrorTb;
+		if (visibleSource != null)
+		{
+			if (useTb == null)
+			{
+				useTb = CloneButton(visibleSource, panelT, "DaldiUseButton", new Vector2(-62.6f, 150f), new Vector2(75f, 75f), "USE");
+			}
+			if (dropTb == null)
+			{
+				dropTb = CloneButton(visibleSource, panelT, "DaldiDropButton", new Vector2(-162.3f, 150f), new Vector2(75f, 75f), "DROP");
+			}
+		}
+	}
+
+	private TouchButton CloneButton(TouchButton source, Transform parent, string name, Vector2 anchoredPos, Vector2 size, string labelText)
+	{
+		if (source == null || parent == null)
+		{
+			return null;
+		}
+		bool visibleButton = !string.IsNullOrEmpty(labelText);
+		GameObject go = Instantiate(source.gameObject, parent);
+		go.name = name;
+		go.SetActive(true);
+		RectTransform rt = go.GetComponent<RectTransform>();
+		if (rt != null)
+		{
+			Vector2 anchor = visibleButton ? new Vector2(1f, 0f) : new Vector2(1f, 1f);
+			rt.anchorMin = anchor;
+			rt.anchorMax = anchor;
+			rt.pivot = new Vector2(0.5f, 0.5f);
+			rt.anchoredPosition = anchoredPos;
+			rt.localScale = Vector3.one;
+			rt.sizeDelta = size;
+		}
+
+		// Remove the old icon child (interaction cursor etc.).
+		Transform icon = go.transform.Find(source.name + "-Sprite");
+		if (icon == null && go.transform.childCount > 0)
+		{
+			icon = go.transform.GetChild(0);
+		}
+		if (icon != null)
+		{
+			icon.gameObject.SetActive(false);
+		}
+
+		TouchButton tb = go.GetComponent<TouchButton>();
+		if (tb != null)
+		{
+			tb.toggle = false;
+			tb.pressBinding.Clear();
+			tb.pressBinding.Enable();
+		}
+
+		if (!string.IsNullOrEmpty(labelText))
+		{
+			GameObject labelGo = new GameObject("Label");
+			labelGo.AddComponent<RectTransform>();
+			labelGo.AddComponent<Text>();
+			labelGo.transform.SetParent(go.transform, false);
+			RectTransform lrt = (RectTransform)labelGo.transform;
+			lrt.anchorMin = Vector2.zero;
+			lrt.anchorMax = Vector2.one;
+			lrt.offsetMin = Vector2.zero;
+			lrt.offsetMax = Vector2.zero;
+			lrt.localScale = Vector3.one;
+			Text text = labelGo.GetComponent<Text>();
+			text.font = GetUiFont();
+			text.text = labelText;
+			text.fontSize = 20;
+			text.fontStyle = FontStyle.Bold;
+			text.alignment = TextAnchor.MiddleCenter;
+			text.color = Color.white;
+			text.raycastTarget = false;
+			text.horizontalOverflow = HorizontalWrapMode.Overflow;
+			text.verticalOverflow = VerticalWrapMode.Overflow;
+			Shadow shadow = labelGo.AddComponent<Shadow>();
+			shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
+			shadow.effectDistance = new Vector2(1.2f, -1.2f);
+		}
+		if (visibleButton)
+		{
+			MakeAlwaysVisible(tb);
+		}
+		return tb;
+	}
+
+	private void ConfigureVisibleControls()
+	{
+		MakeAlwaysVisible(joystick);
+		MakeAlwaysVisible(interactionTb);
+		MakeAlwaysVisible(mirrorTb);
+		MakeAlwaysVisible(runTb);
+		MakeAlwaysVisible(pauseTb);
+		MakeAlwaysVisible(useTb);
+		MakeAlwaysVisible(dropTb);
+	}
+
+	private static void MakeAlwaysVisible(DynamicTouchControl control)
+	{
+		if (control == null)
+		{
+			return;
+		}
+		control.fadeOutWhenReleased = false;
+		control.startFadedOut = false;
+		control.fadeOutTargetAlpha = 1f;
+		control.ResetControl();
+	}
+
+	private static Font GetUiFont()
+	{
+		Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+		if (font == null)
+		{
+			font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+		}
+		return font;
+	}
+
+	private void EnsureLookPadVisual()
+	{
+		if (trackPad == null)
+		{
+			return;
+		}
+		Transform existing = trackPad.transform.Find("LookPadVisual");
+		if (existing != null)
+		{
+			existing.gameObject.SetActive(true);
+			return;
+		}
+		Sprite circle = null;
+		if (interactionTb != null)
+		{
+			Transform bg = interactionTb.transform.Find("Image");
+			if (bg != null)
+			{
+				Image bgImage = bg.GetComponent<Image>();
+				if (bgImage != null)
+				{
+					circle = bgImage.sprite;
+				}
+			}
+		}
+
+		GameObject padGo = new GameObject("LookPadVisual");
+		padGo.AddComponent<RectTransform>();
+		padGo.AddComponent<Image>();
+		padGo.transform.SetParent(trackPad.transform, false);
+		RectTransform prt = (RectTransform)padGo.transform;
+		prt.anchorMin = new Vector2(0.5f, 0.5f);
+		prt.anchorMax = new Vector2(0.5f, 0.5f);
+		prt.pivot = new Vector2(0.5f, 0.5f);
+		prt.anchoredPosition = Vector2.zero;
+		prt.sizeDelta = new Vector2(118f, 118f);
+		prt.localScale = Vector3.one;
+		Image padImage = padGo.GetComponent<Image>();
+		padImage.sprite = circle;
+		padImage.color = new Color(1f, 1f, 1f, 0.24f);
+		padImage.raycastTarget = false;
+		padImage.preserveAspect = true;
+
+		GameObject textGo = new GameObject("Label");
+		textGo.AddComponent<RectTransform>();
+		textGo.AddComponent<Text>();
+		textGo.transform.SetParent(padGo.transform, false);
+		RectTransform trt = (RectTransform)textGo.transform;
+		trt.anchorMin = Vector2.zero;
+		trt.anchorMax = Vector2.one;
+		trt.offsetMin = Vector2.zero;
+		trt.offsetMax = Vector2.zero;
+		trt.localScale = Vector3.one;
+		Text text = textGo.GetComponent<Text>();
+		text.font = GetUiFont();
+		text.text = "LOOK";
+		text.fontSize = 17;
+		text.fontStyle = FontStyle.Bold;
+		text.alignment = TextAnchor.MiddleCenter;
+		text.color = new Color(1f, 1f, 1f, 0.65f);
+		text.raycastTarget = false;
+		text.horizontalOverflow = HorizontalWrapMode.Overflow;
+		text.verticalOverflow = VerticalWrapMode.Overflow;
+		Shadow shadow = textGo.AddComponent<Shadow>();
+		shadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
+		shadow.effectDistance = new Vector2(1.2f, -1.2f);
+	}
+
+	// Make sure the look trackpad is tested last so touches on visible buttons
+	// and invisible item zones are not swallowed by it.
+	private void ReorderControls()
+	{
+		if (panel == null)
+		{
+			return;
+		}
+		List<TouchControl> list = panel.GetControlList();
+		if (list == null)
+		{
+			return;
+		}
+		TouchTrackPad tp = null;
+		for (int i = 0; i < list.Count; i++)
+		{
+			TouchTrackPad p = list[i] as TouchTrackPad;
+			if (p != null)
+			{
+				tp = p;
+				list.RemoveAt(i);
+				break;
+			}
+		}
+		bool changed = tp != null;
+		if (tp != null)
+		{
+			list.Add(tp);
+		}
+		TouchJoystick j = joystick;
+		if (j != null && list.Contains(j))
+		{
+			list.Remove(j);
+			list.Insert(0, j);
+			changed = true;
+		}
+		if (changed)
+		{
+			controlsReordered = true;
+		}
 	}
 
 	private void Update()
 	{
-		if (!built)
+		if (!rigReady)
 		{
-			Build();
+			BuildRig();
 		}
+		if (rigGo == null)
+		{
+			return;
+		}
+
 		int handle = SceneManager.GetActiveScene().handle;
 		if (handle != lastSceneHandle)
 		{
 			lastSceneHandle = handle;
-			ReleaseAll();
+			ReleaseTouches();
 			DaldiMobileInput.ClearAll();
+			nextVisibilityPoll = 0f;
+			nextSlotsAlign = 0f;
+			controlsReordered = false;
 		}
-		if (Time.unscaledTime >= nextVisibilityCheck)
+
+		if (Time.unscaledTime >= nextVisibilityPoll)
 		{
-			nextVisibilityCheck = Time.unscaledTime + 0.4f;
+			nextVisibilityPoll = Time.unscaledTime + 0.25f;
 			GameControllerScript gc = FindObjectOfType<GameControllerScript>();
 			bool show = gc != null;
-			if (show != canvasVisible)
+			if (rigGo.activeSelf != show)
 			{
-				SetCanvasVisible(show);
+				if (!show)
+				{
+					ReleaseTouches();
+					DaldiMobileInput.ClearAll();
+				}
+				rigGo.SetActive(show);
 			}
 		}
-		if (!canvasVisible)
+
+		if (!rigGo.activeSelf)
 		{
 			return;
 		}
-		ProcessTouches();
-		RefreshRunButton();
-	}
 
-	public void ReleaseAll()
-	{
-		joyFinger = -1;
-		lookFinger = -1;
-		for (int i = 0; i < buttonFingers.Length; i++)
+		if (!controlsReordered)
 		{
-			if (buttonFingers[i] >= 0 && i != 2)
-			{
-				DaldiMobileInput.SetAction(buttonActions[i], false);
-			}
-			buttonFingers[i] = -1;
-			RefreshButtonVisual(i);
+			ReorderControls();
 		}
-		DaldiMobileInput.Move = Vector2.zero;
-		DaldiMobileInput.LookDeltaX = 0f;
-		if (joyKnob != null) joyKnob.anchoredPosition = Vector2.zero;
-		if (lookKnob != null) lookKnob.anchoredPosition = Vector2.zero;
-	}
-
-	private void SetCanvasVisible(bool show)
-	{
-		canvasVisible = show;
-		if (!show)
-		{
-			ReleaseAll();
-		}
-		if (canvasGo != null && canvasGo.activeSelf != show)
-		{
-			canvasGo.SetActive(show);
-		}
-	}
-
-	private void Build()
-	{
-		if (built)
+		if (panel == null)
 		{
 			return;
 		}
-		built = true;
-		if (circleSprite == null)
-		{
-			circleSprite = MakeCircleSprite();
-		}
-		if (uiFont == null)
-		{
-			uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-			if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
-		}
 
-		canvasGo = new GameObject("DaldiMobileControlsCanvas", new Type[] { typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler) });
-		canvasGo.transform.SetParent(transform, false);
-		canvasGo.layer = 5;
-		canvasRt = canvasGo.GetComponent<RectTransform>();
-		canvasRt.anchorMin = Vector2.zero;
-		canvasRt.anchorMax = Vector2.one;
-		canvasRt.offsetMin = Vector2.zero;
-		canvasRt.offsetMax = Vector2.zero;
-		Canvas canvas = canvasGo.GetComponent<Canvas>();
-		canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-		canvas.sortingOrder = 300;
-		CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
-		scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-		scaler.referenceResolution = new Vector2(1280f, 720f);
-		scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-		scaler.matchWidthOrHeight = 1f;
-		scaler.referencePixelsPerUnit = 100f;
-		Transform root = canvasGo.transform;
-
-		// ---------------- visible joystick (bottom-left)
-		joyBase = CreateCircle("JoystickBase", root, new Vector2(0f, 0f), new Vector2(160f, 150f), 200f, new Color(0.85f, 0.95f, 1f, 0.32f));
-		CreateCircle("JoystickBaseFill", joyBase, new Vector2(0.5f, 0.5f), Vector2.zero, 188f, new Color(0.07f, 0.10f, 0.14f, 0.50f));
-		joyKnob = CreateCircle("JoystickKnob", joyBase, new Vector2(0.5f, 0.5f), Vector2.zero, 78f, new Color(0.72f, 0.90f, 1f, 0.82f));
-		CreateCircle("JoystickKnobCore", joyKnob, new Vector2(0.5f, 0.5f), Vector2.zero, 42f, new Color(0.22f, 0.42f, 0.58f, 0.85f));
-
-		// ---------------- visible look pad (bottom-right)
-		lookBase = CreateCircle("LookPad", root, new Vector2(1f, 0f), new Vector2(-158f, 148f), 178f, new Color(0.85f, 0.95f, 1f, 0.26f));
-		CreateCircle("LookPadFill", lookBase, new Vector2(0.5f, 0.5f), Vector2.zero, 166f, new Color(0.07f, 0.10f, 0.14f, 0.36f));
-		AddLabel(lookBase, "LOOK", 15, new Color(1f, 1f, 1f, 0.50f));
-		lookKnob = CreateCircle("LookKnob", lookBase, new Vector2(0.5f, 0.5f), Vector2.zero, 64f, new Color(0.72f, 0.90f, 1f, 0.55f));
-
-		// ---------------- visible action buttons
-		buttonRoots[0] = CreateButton("ItemUseButton", root, new Vector2(1f, 0f), new Vector2(-348f, 112f), 98f, "ITEM", 21);
-		buttonRoots[1] = CreateButton("InteractButton", root, new Vector2(1f, 0f), new Vector2(-348f, 236f), 88f, "USE", 22);
-		buttonRoots[2] = CreateButton("RunButton", root, new Vector2(1f, 0f), new Vector2(-472f, 186f), 78f, "RUN", 20);
-		buttonRoots[4] = CreateButton("DropButton", root, new Vector2(1f, 0f), new Vector2(-472f, 82f), 74f, "DROP", 15);
-		buttonRoots[3] = CreateButton("PauseButton", root, new Vector2(1f, 1f), new Vector2(-62f, -62f), 62f, "II", 24);
-
-		// ---------------- INVISIBLE item slot zones 1..5 (bottom center)
-		for (int i = 0; i < slotZones.Length; i++)
-		{
-			GameObject zone = new GameObject("SlotTouchZone" + (i + 1), new Type[] { typeof(RectTransform) });
-			zone.transform.SetParent(root, false);
-			zone.layer = 5;
-			RectTransform zr = zone.GetComponent<RectTransform>();
-			zr.anchorMin = new Vector2(0.5f, 0f);
-			zr.anchorMax = new Vector2(0.5f, 0f);
-			zr.pivot = new Vector2(0.5f, 0.5f);
-			zr.anchoredPosition = new Vector2((i - 2) * 100f - 30f, 58f);
-			zr.sizeDelta = new Vector2(96f, 88f);
-			slotZones[i] = zr;
-		}
+		FeedTouches();
 	}
 
-	private RectTransform CreateCircle(string name, Transform parent, Vector2 anchor, Vector2 pos, float size, Color color)
+	private void FeedTouches()
 	{
-		GameObject go = new GameObject(name, new Type[] { typeof(RectTransform) });
-		go.transform.SetParent(parent, false);
-		go.layer = 5;
-		RectTransform rt = go.GetComponent<RectTransform>();
-		rt.anchorMin = anchor;
-		rt.anchorMax = anchor;
-		rt.pivot = new Vector2(0.5f, 0.5f);
-		rt.anchoredPosition = pos;
-		rt.sizeDelta = new Vector2(size, size);
-		rt.localScale = Vector3.one;
-		Image img = go.AddComponent<Image>();
-		img.sprite = circleSprite;
-		img.type = Image.Type.Simple;
-		img.color = color;
-		img.raycastTarget = false;
-		return rt;
-	}
-
-	private RectTransform CreateButton(string name, Transform parent, Vector2 anchor, Vector2 pos, float size, string text, int fontSize)
-	{
-		int idx = -1;
-		for (int i = 0; i < buttonActions.Length; i++)
-		{
-			if ((name == "ItemUseButton" && i == 0) || (name == "InteractButton" && i == 1) ||
-				(name == "RunButton" && i == 2) || (name == "PauseButton" && i == 3) ||
-				(name == "DropButton" && i == 4))
-			{
-				idx = i;
-				break;
-			}
-		}
-		RectTransform outer = CreateCircle(name, parent, anchor, pos, size, new Color(0.85f, 0.95f, 1f, 0.42f));
-		RectTransform inner = CreateCircle(name + "Fill", outer, new Vector2(0.5f, 0.5f), Vector2.zero, size - 6f, buttonIdleColor);
-		AddLabel(outer, text, fontSize, Color.white);
-		if (idx >= 0)
-		{
-			buttonFills[idx] = inner.GetComponent<Image>();
-			buttonBaseColors[idx] = buttonIdleColor;
-		}
-		return outer;
-	}
-
-	private void AddLabel(RectTransform parent, string text, int fontSize, Color color)
-	{
-		GameObject go = new GameObject("Label", new Type[] { typeof(RectTransform) });
-		go.transform.SetParent(parent, false);
-		go.layer = 5;
-		RectTransform rt = go.GetComponent<RectTransform>();
-		rt.anchorMin = Vector2.zero;
-		rt.anchorMax = Vector2.one;
-		rt.offsetMin = Vector2.zero;
-		rt.offsetMax = Vector2.zero;
-		rt.localScale = Vector3.one;
-		Text label = go.AddComponent<Text>();
-		label.font = uiFont;
-		label.text = text;
-		label.fontSize = fontSize;
-		label.fontStyle = FontStyle.Bold;
-		label.alignment = TextAnchor.MiddleCenter;
-		label.color = color;
-		label.raycastTarget = false;
-		label.horizontalOverflow = HorizontalWrapMode.Overflow;
-		label.verticalOverflow = VerticalWrapMode.Overflow;
-		Shadow shadow = go.AddComponent<Shadow>();
-		shadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
-		shadow.effectDistance = new Vector2(1.3f, -1.3f);
-	}
-
-	private static Sprite MakeCircleSprite()
-	{
-		int n = 64;
-		Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-		tex.name = "DaldiCircleSprite";
-		tex.filterMode = FilterMode.Bilinear;
-		tex.wrapMode = TextureWrapMode.Clamp;
-		Color32[] pixels = new Color32[n * n];
-		float radius = n * 0.5f - 1f;
-		for (int y = 0; y < n; y++)
-		{
-			for (int x = 0; x < n; x++)
-			{
-				float dx = x + 0.5f - n * 0.5f;
-				float dy = y + 0.5f - n * 0.5f;
-				float a = Mathf.Clamp01(radius - Mathf.Sqrt(dx * dx + dy * dy) + 0.5f);
-				pixels[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255f));
-			}
-		}
-		tex.SetPixels32(pixels);
-		tex.Apply();
-		return Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f);
-	}
-
-	private void ProcessTouches()
-	{
-		int count = Input.touchCount;
-		for (int i = 0; i < count; i++)
+		int tc = Input.touchCount;
+		for (int i = 0; i < tc; i++)
 		{
 			Touch t = Input.GetTouch(i);
+			int id = t.fingerId;
+			TouchControlPanel.SystemTouchEventData d = new TouchControlPanel.SystemTouchEventData();
+			d.id = id;
+			d.pos = t.position;
+			d.cam = null;
+			d.isMouseEvent = false;
+
 			if (t.phase == TouchPhase.Began)
 			{
-				OnTouchBegan(t.fingerId, t.position);
+				activeTouches.Add(id);
+				panel.OnSystemTouchStart(d);
 			}
 			else if (t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary)
 			{
-				OnTouchMoved(t.fingerId, t.position);
+				if (!activeTouches.Contains(id))
+				{
+					activeTouches.Add(id);
+					panel.OnSystemTouchStart(d);
+				}
+				panel.OnSystemTouchMove(d);
 			}
 			else
 			{
-				OnTouchEnded(t.fingerId);
+				if (!activeTouches.Contains(id))
+				{
+					activeTouches.Add(id);
+					panel.OnSystemTouchStart(d);
+				}
+				activeTouches.Remove(id);
+				panel.OnSystemTouchEnd(d);
+			}
+		}
+
+		// Release fingers that vanished without an Ended/Canceled event.
+		if (activeTouches.Count > 0)
+		{
+			staleTouches.Clear();
+			foreach (int id in activeTouches)
+			{
+				bool found = false;
+				for (int i = 0; i < tc; i++)
+				{
+					if (Input.GetTouch(i).fingerId == id)
+					{
+						found = true;
+						break;
+					}
+				}
+				if (!found)
+				{
+					staleTouches.Add(id);
+				}
+			}
+			for (int i = 0; i < staleTouches.Count; i++)
+			{
+				int id = staleTouches[i];
+				activeTouches.Remove(id);
+				TouchControlPanel.SystemTouchEventData d = new TouchControlPanel.SystemTouchEventData();
+				d.id = id;
+				d.pos = Vector2.zero;
+				d.cam = null;
+				d.isMouseEvent = false;
+				panel.OnSystemTouchEnd(d);
 			}
 		}
 	}
 
-	private void OnTouchBegan(int fingerId, Vector2 pos)
+	private void LateUpdate()
 	{
-		if (joyFinger < 0 && HitCircle(joyBase, pos))
+		if (rigGo == null || !rigGo.activeSelf || panel == null)
 		{
-			joyFinger = fingerId;
-			UpdateJoystick(pos);
 			return;
 		}
-		if (lookFinger < 0 && HitCircle(lookBase, pos))
-		{
-			lookFinger = fingerId;
-			lookLastPos = pos;
-			UpdateLookKnob(pos);
-			return;
-		}
-		for (int i = 0; i < buttonRoots.Length; i++)
-		{
-			if (buttonFingers[i] < 0 && HitRect(buttonRoots[i], pos, 12f))
-			{
-				PressButton(i, fingerId);
-				return;
-			}
-		}
-		for (int i = 0; i < slotZones.Length; i++)
-		{
-			if (HitRect(slotZones[i], pos, 0f))
-			{
-				DaldiMobileInput.PressSlot(i);
-				return;
-			}
-		}
-	}
 
-	private void PressButton(int index, int fingerId)
-	{
-		buttonFingers[index] = fingerId;
-		if (index == 2)
+		AlignItemZones();
+
+		Vector2 move = new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
+		if (move.sqrMagnitude > 1f)
 		{
-			DaldiMobileInput.RunToggle = !DaldiMobileInput.RunToggle;
-			RefreshButtonVisual(index);
-			return;
+			move.Normalize();
 		}
-		if (index == 1)
+		DaldiMobileInput.Move = move;
+		DaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
+
+		bool run = runTb != null && runTb.Toggled();
+		DaldiMobileInput.RunToggle = run;
+
+		bool interact = interactionTb != null && interactionTb.Pressed();
+		DaldiMobileInput.SetAction("Interact", interact);
+		if (interact && !prevInteractPressed)
 		{
-			DaldiMobileInput.SetAction("Interact", true);
 			DaldiMobileInput.TriggerPrimaryClick();
 		}
-		else
-		{
-			DaldiMobileInput.SetAction(buttonActions[index], true);
-		}
-		RefreshButtonVisual(index);
-	}
+		prevInteractPressed = interact;
 
-	private void OnTouchMoved(int fingerId, Vector2 pos)
-	{
-		if (fingerId == joyFinger)
-		{
-			UpdateJoystick(pos);
-			return;
-		}
-		if (fingerId == lookFinger)
-		{
-			DaldiMobileInput.LookDeltaX += pos.x - lookLastPos.x;
-			lookLastPos = pos;
-			UpdateLookKnob(pos);
-		}
-	}
+		DaldiMobileInput.SetAction("LookBehind", mirrorTb != null && mirrorTb.Pressed());
+		DaldiMobileInput.SetAction("Pause", pauseTb != null && pauseTb.Pressed());
+		DaldiMobileInput.SetAction("UseItem", useTb != null && useTb.Pressed());
+		DaldiMobileInput.SetAction("Drop", dropTb != null && dropTb.Pressed());
 
-	private void OnTouchEnded(int fingerId)
-	{
-		if (fingerId == joyFinger)
+		for (int i = 0; i < itemTbs.Length; i++)
 		{
-			joyFinger = -1;
-			DaldiMobileInput.Move = Vector2.zero;
-			if (joyKnob != null) joyKnob.anchoredPosition = Vector2.zero;
-		}
-		if (fingerId == lookFinger)
-		{
-			lookFinger = -1;
-			if (lookKnob != null) lookKnob.anchoredPosition = Vector2.zero;
-		}
-		for (int i = 0; i < buttonFingers.Length; i++)
-		{
-			if (buttonFingers[i] == fingerId)
+			TouchButton tb = itemTbs[i];
+			if (tb != null && tb.JustPressed())
 			{
-				buttonFingers[i] = -1;
-				if (i == 1)
-				{
-					DaldiMobileInput.SetAction("Interact", false);
-				}
-				else if (i != 2)
-				{
-					DaldiMobileInput.SetAction(buttonActions[i], false);
-				}
-				RefreshButtonVisual(i);
+				DaldiMobileInput.PressSlot(i);
 			}
 		}
 	}
 
-	private void UpdateJoystick(Vector2 screenPos)
+	private void AlignItemZones()
 	{
-		if (joyBase == null || joyKnob == null)
+		if (Time.unscaledTime < nextSlotsAlign)
 		{
 			return;
 		}
-		Vector2 local;
-		if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(joyBase, screenPos, null, out local))
+		nextSlotsAlign = Time.unscaledTime + 0.5f;
+		if (panelRect == null || canvas == null)
 		{
 			return;
 		}
-		float radius = Mathf.Min(joyBase.rect.width, joyBase.rect.height) * 0.5f;
-		if (radius <= 0.01f) return;
-		Vector2 v = local / radius;
-		if (v.magnitude > 1f)
-		{
-			v.Normalize();
-		}
-		if (v.magnitude < 0.08f)
-		{
-			v = Vector2.zero;
-		}
-		DaldiMobileInput.Move = v;
-		joyKnob.anchoredPosition = v * (radius * 0.55f);
-	}
-
-	private void UpdateLookKnob(Vector2 screenPos)
-	{
-		if (lookBase == null || lookKnob == null)
+		GameControllerScript gc = FindObjectOfType<GameControllerScript>();
+		if (gc == null || gc.itemSlot == null || gc.itemSlot.Length == 0)
 		{
 			return;
 		}
-		Vector2 local;
-		if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(lookBase, screenPos, null, out local))
+		for (int i = 0; i < itemRects.Length; i++)
 		{
-			return;
+			RectTransform zone = itemRects[i];
+			if (zone == null)
+			{
+				continue;
+			}
+			RawImage slot = i < gc.itemSlot.Length ? gc.itemSlot[i] : null;
+			if (slot == null)
+			{
+				continue;
+			}
+			RectTransform slotRt = slot.transform as RectTransform;
+			if (slotRt == null)
+			{
+				continue;
+			}
+			Rect r = slotRt.rect;
+			Vector3 worldMin = slotRt.TransformPoint(new Vector3(r.xMin, r.yMin, 0f));
+			Vector3 worldMax = slotRt.TransformPoint(new Vector3(r.xMax, r.yMax, 0f));
+			Vector3 worldMid = slotRt.TransformPoint(new Vector3(r.center.x, r.center.y, 0f));
+			Vector3 localMin = panelRect.InverseTransformPoint(worldMin);
+			Vector3 localMax = panelRect.InverseTransformPoint(worldMax);
+			Vector3 localMid = panelRect.InverseTransformPoint(worldMid);
+			Rect pr = panelRect.rect;
+			Vector2 topRight = new Vector2(pr.xMax, pr.yMax);
+			Vector2 offset = new Vector2(localMid.x - topRight.x, localMid.y - topRight.y);
+			Vector2 size = new Vector2(Mathf.Abs(localMax.x - localMin.x), Mathf.Abs(localMax.y - localMin.y));
+			if (size.x < 4f) size.x = 34.65f;
+			if (size.y < 4f) size.y = 36.38f;
+			zone.anchorMin = new Vector2(1f, 1f);
+			zone.anchorMax = new Vector2(1f, 1f);
+			zone.pivot = new Vector2(0.5f, 0.5f);
+			zone.anchoredPosition = offset;
+			zone.sizeDelta = size;
 		}
-		float radius = Mathf.Min(lookBase.rect.width, lookBase.rect.height) * 0.5f;
-		if (radius <= 0.01f) return;
-		Vector2 v = local / radius;
-		if (v.magnitude > 0.48f)
+		if (!controlsReordered)
 		{
-			v = v.normalized * 0.48f;
+			ReorderControls();
 		}
-		lookKnob.anchoredPosition = v * radius;
-	}
-
-	private bool HitCircle(RectTransform rt, Vector2 screenPos)
-	{
-		if (rt == null || !rt.gameObject.activeInHierarchy)
-		{
-			return false;
-		}
-		Vector2 local;
-		if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screenPos, null, out local))
-		{
-			return false;
-		}
-		float radius = Mathf.Min(rt.rect.width, rt.rect.height) * 0.5f + 26f;
-		return local.sqrMagnitude <= radius * radius;
-	}
-
-	private static bool HitRect(RectTransform rt, Vector2 screenPos, float pad)
-	{
-		if (rt == null || !rt.gameObject.activeInHierarchy)
-		{
-			return false;
-		}
-		Vector2 local;
-		if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screenPos, null, out local))
-		{
-			return false;
-		}
-		Rect r = rt.rect;
-		return local.x >= r.xMin - pad && local.x <= r.xMax + pad &&
-			local.y >= r.yMin - pad && local.y <= r.yMax + pad;
-	}
-
-	private void RefreshRunButton()
-	{
-		if (buttonFills[2] == null)
-		{
-			return;
-		}
-		Image fill = buttonFills[2];
-		Color target = DaldiMobileInput.RunToggle ? runActiveColor : runIdleColor;
-		if (fill.color != target)
-		{
-			fill.color = target;
-		}
-	}
-
-	private void RefreshButtonVisual(int index)
-	{
-		if (index < 0 || index >= buttonFills.Length || buttonFills[index] == null)
-		{
-			return;
-		}
-		Color c;
-		if (index == 2)
-		{
-			c = DaldiMobileInput.RunToggle ? runActiveColor : runIdleColor;
-		}
-		else
-		{
-			c = buttonFingers[index] >= 0 ? buttonPressedColor : buttonIdleColor;
-		}
-		buttonFills[index].color = c;
 	}
 }
