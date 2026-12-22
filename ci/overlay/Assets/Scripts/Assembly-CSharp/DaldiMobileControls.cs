@@ -13,6 +13,7 @@ using UnityEngine.UI;
 public sealed class DaldiMobileControls : MonoBehaviour
 {
 	private const float LookGain = 0.35f; // ~35 deg per 4 cm swipe
+	private const float JoystickTurnRate = 170f; // deg/sec at full stick deflection
 
 	private GameObject rigGo;
 	private InputRig rig;
@@ -367,8 +368,19 @@ public sealed class DaldiMobileControls : MonoBehaviour
 		{
 			move.Normalize();
 		}
-		DaldiMobileInput.Move = move;
-		DaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
+		// 360 control on the stick: left/right turns the character, up/down
+		// walks forward/back. The right look pad still adds free look on top.
+		float forward = Mathf.Abs(move.y) > 0.15f ? move.y : 0f;
+		float turn = Mathf.Abs(move.x) > 0.15f ? move.x : 0f;
+		float turnLook = 0f;
+		if (turn != 0f && gc != null && gc.player != null)
+		{
+			float sens = gc.player.mouseSensitivity > 0.001f ? gc.player.mouseSensitivity : 2f;
+			float flip = Mathf.Abs(gc.player.flipaturn) > 0.001f ? gc.player.flipaturn : 1f;
+			turnLook = turn * JoystickTurnRate * Time.unscaledDeltaTime / (sens * flip);
+		}
+		DaldiMobileInput.Move = new Vector2(0f, forward);
+		DaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain + turnLook;
 		DaldiMobileInput.LookDeltaY = CF2Input.GetAxis("Mouse Y") * LookGain;
 
 		bool run = runTb != null && runTb.Toggled();
