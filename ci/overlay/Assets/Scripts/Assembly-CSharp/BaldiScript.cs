@@ -199,13 +199,17 @@ public class BaldiScript : MonoBehaviour
 
 	private void FixedUpdate()
 	{
-		if (moveFrames > 0f)
-		{
-			moveFrames -= 1f;
-		}
 		if (agent != null)
 		{
-			agent.speed = speed;
+			if (moveFrames > 0f)
+			{
+				moveFrames -= 1f;
+				agent.speed = speed;
+			}
+			else
+			{
+				agent.speed = 0f;
+			}
 		}
 		if (player == null || agent == null)
 		{

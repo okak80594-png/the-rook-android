@@ -23,14 +23,17 @@ public class StartButton : MonoBehaviour
 	{
 		if (currentMode != Mode.HarHarDar)
 		{
-			PlayerPrefs.SetString("CurrentMode", currentMode.ToString());
+			string modeName = (currentMode == Mode.Story) ? "Story" : currentMode.ToString();
+			PlayerPrefs.SetString("CurrentMode", modeName);
 			PlayerPrefs.SetInt("Restart", 0);
+			PlayerPrefs.Save();
 			SceneManager.LoadSceneAsync("School");
 		}
 		else
 		{
 			PlayerPrefs.SetString("CurrentMode", "Story");
 			PlayerPrefs.SetInt("Restart", 0);
+			PlayerPrefs.Save();
 			SceneManager.LoadSceneAsync("HarHarDar");
 		}
 	}

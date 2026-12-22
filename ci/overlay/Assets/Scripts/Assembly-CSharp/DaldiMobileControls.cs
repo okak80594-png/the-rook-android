@@ -369,6 +369,7 @@ public sealed class DaldiMobileControls : MonoBehaviour
 		}
 		DaldiMobileInput.Move = move;
 		DaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
+		DaldiMobileInput.LookDeltaY = CF2Input.GetAxis("Mouse Y") * LookGain;
 
 		bool run = runTb != null && runTb.Toggled();
 		DaldiMobileInput.RunToggle = run;

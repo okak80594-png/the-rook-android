@@ -350,20 +350,31 @@ public class PlayerScript : MonoBehaviour
 
 	private void OnTriggerEnter(Collider other)
 	{
-		if (other == null)
+		if (other == null || other.transform == null)
 		{
 			return;
 		}
 		string n = other.transform.name;
-		if (n == "Baldi" && gc != null && !gc.debugMode && !gc.god)
+		if (n == "Daldi" || n == "DaldiHead")
 		{
-			hurt(1);
+			if (gc != null && !gc.debugMode && !gc.god && !gc.bossStart)
+			{
+				hurt(3);
+			}
+			return;
 		}
-		else if (n == "Playtime" && !jumpRope && playtime != null && playtime.playCool <= 0f)
+		if ((n == "Plagmit" || n == "Playtime") && !jumpRope && playtime != null && playtime.playCool <= 0f)
 		{
 			ActivateJumpRope();
+			return;
 		}
-		else if (n == "1st Prize" && invinceFrames <= 0f)
+		if (n == "ruler" || n == "gull" || n == "OllieCutout" || n == "tudent" || n == "Rock")
+		{
+			Destroy(other.gameObject);
+			hurt(1);
+			return;
+		}
+		if (n == "1st Prize" && invinceFrames <= 0f)
 		{
 			hurt(1);
 			Knock(10f, 0.5f);

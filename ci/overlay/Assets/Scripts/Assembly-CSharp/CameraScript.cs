@@ -17,6 +17,8 @@ public class CameraScript : MonoBehaviour
 
 	private int lookBehind;
 
+	private float lookPitch;
+
 	public Vector3 offset;
 
 	public float jumpHeight;
@@ -84,6 +86,11 @@ public class CameraScript : MonoBehaviour
 		{
 			lookBehind = ps._Input.GetAction("LookBehind") ? 180 : 0;
 		}
+		float lookY = DaldiMobileInput.ConsumeLookY();
+		if (lookY != 0f && Time.timeScale != 0f)
+		{
+			lookPitch = Mathf.Clamp(lookPitch - lookY, -80f, 80f);
+		}
 	}
 
 	private void LateUpdate()
@@ -97,12 +104,12 @@ public class CameraScript : MonoBehaviour
 		if (ps != null && ps.jumpRope)
 		{
 			transform.position = player.transform.position + offset + jumpHeightV3 + shake;
-			transform.rotation = player.transform.rotation;
+			transform.rotation = player.transform.rotation * Quaternion.Euler(lookPitch, lookBehind, 0f);
 			return;
 		}
 		Vector3 pos = player.transform.position + offset + shake;
 		pos += transform.up * bobAmount;
 		transform.position = pos;
-		transform.rotation = player.transform.rotation * Quaternion.Euler(lookBehind, 0f, 0f);
+		transform.rotation = player.transform.rotation * Quaternion.Euler(lookPitch, lookBehind, 0f);
 	}
 }

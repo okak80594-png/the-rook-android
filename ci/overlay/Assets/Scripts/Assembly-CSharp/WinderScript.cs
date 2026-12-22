@@ -134,6 +134,25 @@ public class WinderScript : MonoBehaviour
 		}
 		if (col.CompareTag("Player") && gc != null && gc.player != null && gc.player.stamina > 0f)
 		{
+			Renderer glass = inner != null ? (Renderer)inner : outer;
+			if (glass != null)
+			{
+				Bounds b = glass.bounds;
+				Vector3 p = col.bounds.center;
+				float dy = 0f;
+				if (p.y < b.min.y) dy = b.min.y - p.y;
+				else if (p.y > b.max.y) dy = p.y - b.max.y;
+				float dx = 0f;
+				if (p.x < b.min.x) dx = b.min.x - p.x;
+				else if (p.x > b.max.x) dx = p.x - b.max.x;
+				float dz = 0f;
+				if (p.z < b.min.z) dz = b.min.z - p.z;
+				else if (p.z > b.max.z) dz = p.z - b.max.z;
+				if (dx * dx + dy * dy + dz * dz > 0.36f)
+				{
+					return;
+				}
+			}
 			boke(true);
 		}
 	}

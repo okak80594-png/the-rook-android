@@ -20,6 +20,7 @@ public class SlendermanController : MonoBehaviour
 	private int TimesCollect;
 	public Material Static;
 	private int[] pagesNeeded;
+	private float madTimer;
 
 	public SlendermanController()
 	{
@@ -48,9 +49,17 @@ public class SlendermanController : MonoBehaviour
 		{
 			if (Static != null) Static.SetFloat("_Blending", 0f);
 			if (StaticSource != null) StaticSource.volume = 0f;
+			madTimer += Time.deltaTime;
+			if (madTimer > 3f) EndCollect();
 			return;
 		}
 		slend.isFuckinMad = true;
+		madTimer += Time.deltaTime;
+		if (madTimer > 25f || (gc != null && gc.player != null && gc.player.gameOver))
+		{
+			EndCollect();
+			return;
+		}
 		float blending = 0f;
 		if (slend.player != null)
 		{
@@ -81,6 +90,7 @@ public class SlendermanController : MonoBehaviour
 
 	public void StartCollect()
 	{
+		madTimer = 0f;
 		TimesCollect++;
 		pagesCollected = 0;
 		pagesToCollect = 8;
@@ -116,12 +126,17 @@ public class SlendermanController : MonoBehaviour
 
 	public void EndCollect()
 	{
-		if (collecHud != null) collecHud.SetBool("on", false);
 		collectionStarted = false;
+		madTimer = 0f;
+		if (collecHud != null) collecHud.SetBool("on", false);
 		if (slend != null)
 		{
 			slend.isFuckinMad = false;
 			slend.collectionGameCoolDown = 30f;
+			if (slend.collec != null && slend.collec != base.gameObject)
+			{
+				slend.collec.SetActive(false);
+			}
 		}
 		List<GameObject> toDestroy = new List<GameObject>();
 		foreach (Transform child in transform)

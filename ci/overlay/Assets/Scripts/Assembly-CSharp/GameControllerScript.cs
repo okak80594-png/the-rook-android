@@ -464,6 +464,19 @@ public class GameControllerScript : MonoBehaviour
 		}
 	}
 
+	private void DisableEndlessMode()
+	{
+		if (endlessing == null)
+		{
+			return;
+		}
+		endlessing.endlessActive = false;
+		if (endlessing.endlessHud != null) endlessing.endlessHud.SetActive(false);
+		if (endlessing.HudCharacters != null) endlessing.HudCharacters.SetActive(false);
+		if (endlessing.endlessMusic != null && endlessing.endlessMusic.isPlaying) endlessing.endlessMusic.Stop();
+		endlessing.enabled = false;
+	}
+
 	private void CheckMode()
 	{
 		modeID = 0;
@@ -471,6 +484,18 @@ public class GameControllerScript : MonoBehaviour
 		{
 			return;
 		}
+		if (mode == "Story" || string.IsNullOrEmpty(mode))
+		{
+			if (string.IsNullOrEmpty(mode))
+			{
+				mode = "Story";
+				PlayerPrefs.SetString("CurrentMode", "Story");
+			}
+			if (baldiScrpt != null) baldiScrpt.endless = false;
+			DisableEndlessMode();
+			return;
+		}
+		DisableEndlessMode();
 		if (mode == "endless")
 		{
 			if (baldiScrpt != null)
@@ -487,6 +512,7 @@ public class GameControllerScript : MonoBehaviour
 			}
 			if (endlessing != null)
 			{
+				endlessing.enabled = true;
 				endlessing.StartEndless();
 			}
 			if (secretBlockers != null)
