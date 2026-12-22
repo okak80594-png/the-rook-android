@@ -7,6 +7,9 @@ public class OnAwakeTrigger : MonoBehaviour
 
 	private void OnEnable()
 	{
-		OnEnableEvent.Invoke();
+		if (OnEnableEvent != null)
+		{
+			OnEnableEvent.Invoke();
+		}
 	}
 }

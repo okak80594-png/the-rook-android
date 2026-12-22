@@ -1,10 +1,9 @@
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 public class SecretScript : MonoBehaviour
 {
 	public void LoadScene()
 	{
-		SceneManager.LoadScene("Secret");
+		UnityEngine.SceneManagement.SceneManager.LoadScene("Secret");
 	}
 }
