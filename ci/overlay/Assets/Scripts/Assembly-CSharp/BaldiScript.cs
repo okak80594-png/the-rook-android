@@ -119,7 +119,7 @@ public class BaldiScript : MonoBehaviour
 		{
 			ThrowDelay -= Time.deltaTime;
 		}
-		else if (db && !prime)
+		else if (db && prime)
 		{
 			StartCoroutine(Throw());
 			ThrowDelay = UnityEngine.Random.Range(25f, 30f);
