@@ -1,0 +1,74 @@
+name: Raldi DLL recovery
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [raldi-build]
+    paths:
+      - .github/workflows/cpp2il-raldi.yml
+      - ci/AsmResolverDllOutputFormatIlRecovery.x64.cs
+
+jobs:
+  dll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: helper
+      - name: Checkout Cpp2IL fork
+        uses: actions/checkout@v4
+        with:
+          repository: xAstroBoy/Cpp2IL
+          ref: main
+          path: fork
+      - name: Use nuget.org
+        run: |
+          cd fork
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Patch IL recovery output (Windows x64)
+        run: cp helper/ci/AsmResolverDllOutputFormatIlRecovery.x64.cs fork/Cpp2IL.Core/OutputFormats/AsmResolverDllOutputFormatIlRecovery.cs
+      - name: Build Cpp2IL for linux-x64
+        run: dotnet publish fork/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+      - name: Download Raldi inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/game
+          gh release download raldi --repo "$GITHUB_REPOSITORY" --pattern raldi_game.zip --dir /tmp/dl
+          unzip -q /tmp/dl/raldi_game.zip -d /tmp/game
+          find /tmp/game -maxdepth 4 -name 'GameAssembly.dll' -printf '%s %p\n'
+      - name: Run Cpp2IL DLL recovery
+        run: |
+          BIN=$(find fork/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -name Cpp2IL -type f | head -1)
+          chmod +x "$BIN"
+          GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
+          echo "GAME_DIR=$GAME_DIR"
+          mkdir -p out
+          timeout 1800 "$BIN" --game-path "$GAME_DIR" --output-as dll_il_recovery --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
+          ls -la out | head -20
+          zip -q -r /tmp/raldi_dll.zip out
+          ls -lh /tmp/raldi_dll.zip
+      - name: Upload DLL artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raldi-dll
+          path: /tmp/raldi_dll.zip
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raldi-dll-log
+          path: cpp2il.log
+          retention-days: 7
+          if-no-files-found: ignore
