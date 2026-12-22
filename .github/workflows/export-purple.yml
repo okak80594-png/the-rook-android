@@ -2,6 +2,10 @@ name: Export Purple project
 
 on:
   workflow_dispatch:
+  push:
+    branches: [purple-build]
+    paths:
+      - .github/workflows/export-purple.yml
 
 permissions:
   contents: write
