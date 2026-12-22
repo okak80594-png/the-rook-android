@@ -49,7 +49,7 @@ jobs:
           DefaultVersion=0.0.0a0&TargetVersion=0.0.0a0&PreferOriginalTextureExtension=true&BundledAssetsExportMode=DirectExport&ScriptContentLevel=Level3&AudioExportFormat=Default&ImageExportFormat=Png&LightmapTextureExportFormat=Yaml&SpriteExportMode=Yaml&ShaderExportMode=Dummy&TextExportMode=Parse&ScriptLanguageVersion=AutoSafe&ScriptExportMode=Decompiled&IgnoreStreamingAssets=false&StreamingAssetsMode=Extract
           EOF
           curl -s -o /dev/null -w "settings:%{http_code}\n" --max-time 30 -X POST -H "Content-Type: application/x-www-form-urlencoded" --data @/tmp/settings.txt http://127.0.0.1:8125/Settings/Update || true
-          GAME_DIR=$(find /tmp/game -maxdepth 2 -name 'globalgamemanagers' -printf '%h\n' | head -1)
+          GAME_DIR=$(dirname "$(dirname "$(find /tmp/game -maxdepth 4 -name 'globalgamemanagers' | head -1)")")
           echo "GAME_DIR=$GAME_DIR"
           curl -s -o /tmp/load.out -w "LOAD:%{http_code} time:%{time_total}\n" --max-time 2400 -X POST --data-urlencode "path=$GAME_DIR" http://127.0.0.1:8125/LoadFolder || true
           tail -20 /tmp/ar/ar.log || true
