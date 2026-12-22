@@ -7,7 +7,6 @@ public static class DaldiMobileInput
 {
 	public static Vector2 Move;
 	public static float LookDeltaX;
-	public static float LookDeltaY;
 	public static bool RunToggle;
 
 	private static readonly Dictionary<string, bool> down = new Dictionary<string, bool>();
@@ -125,18 +124,10 @@ public static class DaldiMobileInput
 		return value;
 	}
 
-	public static float ConsumeLookY()
-	{
-		float value = LookDeltaY;
-		LookDeltaY = 0f;
-		return value;
-	}
-
 	public static void ClearAll()
 	{
 		Move = Vector2.zero;
 		LookDeltaX = 0f;
-		LookDeltaY = 0f;
 		RunToggle = false;
 		down.Clear();
 		held.Clear();

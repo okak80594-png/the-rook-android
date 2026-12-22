@@ -847,14 +847,7 @@ public class GameControllerScript : MonoBehaviour
 		{
 			return;
 		}
-		if (mode == "endless")
-		{
-			notebookCount.text = notebooks + "/" + maxNotebooks;
-		}
-		else
-		{
-			notebookCount.text = notebooks.ToString();
-		}
+		notebookCount.text = notebooks.ToString();
 	}
 
 	public void CollectNotebook()

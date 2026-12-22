@@ -100,8 +100,24 @@ public class PlayerData
 		playerColor_r = 0.47843137f;
 		playerColor_g = 0.7882353f;
 		playerColor_b = 0.42352942f;
-		modeData = new ModeData[1];
+		modeData = new ModeData[8];
+		for (int i = 0; i < modeData.Length; i++)
+		{
+			modeData[i] = new ModeData();
+			modeData[i].beaten = true;
+			modeData[i].rank = 0;
+			modeData[i].takes = 0;
+		}
 		objectasks = new bool[6];
+		for (int j = 0; j < objectasks.Length; j++)
+		{
+			objectasks[j] = true;
+		}
+		foundWaster = true;
+		GotGameboy = true;
+		unlockedJazz = true;
+		daldiPrimeUnlocked = true;
+		BeatDaldos = true;
 		bartsPerClick = 1;
 		speed = 1f;
 		multiplier = 1f;

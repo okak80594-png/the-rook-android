@@ -76,7 +76,6 @@ public class EndlessController : MonoBehaviour
 			endlessMusic.loop = true;
 			if (!endlessMusic.isPlaying) endlessMusic.Play();
 		}
-		if (gc != null) gc.mode = "endless";
 		RandomizeCharacters();
 		UpdateTimerUI();
 		if (startups != null && startups.Length > 0)

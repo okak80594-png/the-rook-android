@@ -30,46 +30,10 @@ public class UnlockModeScript : MonoBehaviour
 		{
 			return;
 		}
-		SaveLoadSystem sls = SaveLoadSystem.Get();
-		if (sls == null || sls.Data == null)
-		{
-			return;
-		}
-		PlayerData data = sls.Data;
 		for (int i = 0; i < buttons.Length; i++)
 		{
 			ModeButton mb = buttons[i];
-			if (mb == null || mb.buttonObject == null)
-			{
-				continue;
-			}
-			bool show = false;
-			if (data.daldiPrimeUnlocked && !data.BeatDaldos)
-			{
-				if (mb.ButtonType == buttonType.AfterHours)
-				{
-					show = true;
-				}
-			}
-			else
-			{
-				switch (mb.ButtonType)
-				{
-				case buttonType.Normal:
-					show = true;
-					break;
-				case buttonType.AfterStory:
-					show = data.modeData != null && data.modeData.Length != 0 && data.modeData[0] != null && data.modeData[0].beaten;
-					break;
-				case buttonType.Jazz:
-					show = data.unlockedJazz;
-					break;
-				case buttonType.Prime:
-					show = data.daldiPrimeUnlocked;
-					break;
-				}
-			}
-			if (show)
+			if (mb != null && mb.buttonObject != null)
 			{
 				mb.buttonObject.SetActive(true);
 			}

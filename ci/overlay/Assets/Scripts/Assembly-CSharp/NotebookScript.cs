@@ -35,7 +35,7 @@ public class NotebookScript : MonoBehaviour
 
 	private void Update()
 	{
-		if (gc.mode == "endless" || gc.mode == "Jazz")
+		if (gc.mode == "endless" || gc.mode == "Endless" || gc.mode == "Jazz")
 		{
 			if (respawnTime > 0f)
 			{

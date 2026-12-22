@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ControlFreak2;
+using ControlFreak2.Internal;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -13,7 +14,6 @@ using UnityEngine.UI;
 public sealed class DaldiMobileControls : MonoBehaviour
 {
 	private const float LookGain = 0.35f; // ~35 deg per 4 cm swipe
-	private const float JoystickTurnRate = 170f; // deg/sec at full stick deflection
 
 	private GameObject rigGo;
 	private InputRig rig;
@@ -126,17 +126,47 @@ public sealed class DaldiMobileControls : MonoBehaviour
 		{
 			joystick = panelT.GetComponentInChildren<TouchJoystick>(true);
 		}
+		// Force true analog 360 movement at runtime (the prefab asset stays untouched).
+		if (joystick != null)
+		{
+			JoystickConfig cfg = joystick.config;
+			if (cfg == null)
+			{
+				cfg = new JoystickConfig();
+				joystick.config = cfg;
+			}
+			cfg.stickMode = JoystickConfig.StickMode.Analog;
+			cfg.clampMode = JoystickConfig.ClampMode.Circle;
+			cfg.perAxisDeadzones = false;
+			cfg.angularMagnet = 0f;
+			cfg.blockX = false;
+			cfg.blockY = false;
+			JoystickState jstate = joystick.GetState();
+			if (jstate != null)
+			{
+				jstate.SetConfig(cfg);
+				if (jstate.config != null)
+				{
+					jstate.config.stickMode = JoystickConfig.StickMode.Analog;
+					jstate.config.clampMode = JoystickConfig.ClampMode.Circle;
+					jstate.config.perAxisDeadzones = false;
+					jstate.config.angularMagnet = 0f;
+					jstate.config.blockX = false;
+					jstate.config.blockY = false;
+				}
+			}
+		}
+		if (rig != null)
+		{
+			InputRig.AxisConfig strafeAxis = rig.GetAxisConfig("Strafe");
+			if (strafeAxis != null) strafeAxis.snap = false;
+			InputRig.AxisConfig forwardAxis = rig.GetAxisConfig("Forward");
+			if (forwardAxis != null) forwardAxis.snap = false;
+		}
 		trackPad = FindControl<TouchTrackPad>(panelT, "Mouse");
 		if (trackPad == null)
 		{
 			trackPad = panelT.GetComponentInChildren<TouchTrackPad>(true);
-		}
-		// The Mouse pad already has "Mouse Y" in its target list; turn on the
-		// vertical swipe binding at runtime so the camera can pitch (the prefab
-		// asset itself is left untouched).
-		if (trackPad != null && trackPad.vertSwipeBinding != null && !trackPad.vertSwipeBinding.enabled)
-		{
-			trackPad.vertSwipeBinding.enabled = true;
 		}
 
 		interactTb = GetButton(panelT, "Interact");
@@ -363,25 +393,13 @@ public sealed class DaldiMobileControls : MonoBehaviour
 			return;
 		}
 
-		Vector2 move = new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
+		Vector2 move = joystick != null ? joystick.GetVector() : new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
 		if (move.sqrMagnitude > 1f)
 		{
 			move.Normalize();
 		}
-		// 360 control on the stick: left/right turns the character, up/down
-		// walks forward/back. The right look pad still adds free look on top.
-		float forward = Mathf.Abs(move.y) > 0.15f ? move.y : 0f;
-		float turn = Mathf.Abs(move.x) > 0.15f ? move.x : 0f;
-		float turnLook = 0f;
-		if (turn != 0f && gc != null && gc.player != null)
-		{
-			float sens = gc.player.mouseSensitivity > 0.001f ? gc.player.mouseSensitivity : 2f;
-			float flip = Mathf.Abs(gc.player.flipaturn) > 0.001f ? gc.player.flipaturn : 1f;
-			turnLook = turn * JoystickTurnRate * Time.unscaledDeltaTime / (sens * flip);
-		}
-		DaldiMobileInput.Move = new Vector2(0f, forward);
-		DaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain + turnLook;
-		DaldiMobileInput.LookDeltaY = CF2Input.GetAxis("Mouse Y") * LookGain;
+		DaldiMobileInput.Move = move;
+		DaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
 
 		bool run = runTb != null && runTb.Toggled();
 		DaldiMobileInput.RunToggle = run;
