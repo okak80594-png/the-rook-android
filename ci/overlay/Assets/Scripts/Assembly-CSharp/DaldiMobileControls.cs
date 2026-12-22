@@ -95,6 +95,19 @@ public sealed class DaldiMobileControls : MonoBehaviour
 		if (canvasT != null)
 		{
 			canvas = canvasT.GetComponent<Canvas>();
+			GraphicRaycaster cf2Raycaster = canvasT.GetComponent<GraphicRaycaster>();
+			if (cf2Raycaster != null)
+			{
+				cf2Raycaster.enabled = false;
+			}
+			Graphic[] cf2Graphics = canvasT.GetComponentsInChildren<Graphic>(true);
+			for (int i = 0; i < cf2Graphics.Length; i++)
+			{
+				if (cf2Graphics[i] != null)
+				{
+					cf2Graphics[i].raycastTarget = false;
+				}
+			}
 		}
 
 		Transform panelT = rigGo.transform.Find("CF2-Canvas/CF2-Panel");

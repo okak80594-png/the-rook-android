@@ -484,20 +484,23 @@ public class GameControllerScript : MonoBehaviour
 		{
 			return;
 		}
-		if (mode == "Story" || string.IsNullOrEmpty(mode))
+		if (string.IsNullOrEmpty(mode) || mode == "Story")
 		{
 			if (string.IsNullOrEmpty(mode))
 			{
 				mode = "Story";
 				PlayerPrefs.SetString("CurrentMode", "Story");
 			}
-			if (baldiScrpt != null) baldiScrpt.endless = false;
+			if (baldiScrpt != null)
+			{
+				baldiScrpt.endless = false;
+			}
 			DisableEndlessMode();
 			return;
 		}
-		DisableEndlessMode();
 		if (mode == "endless")
 		{
+			DisableEndlessMode();
 			if (baldiScrpt != null)
 			{
 				baldiScrpt.endless = true;
@@ -521,6 +524,7 @@ public class GameControllerScript : MonoBehaviour
 			}
 			return;
 		}
+		DisableEndlessMode();
 		if (mode != "Prime")
 		{
 			return;
@@ -847,7 +851,14 @@ public class GameControllerScript : MonoBehaviour
 		{
 			return;
 		}
-		notebookCount.text = notebooks.ToString();
+		if (mode == "Endless" || mode == "endless")
+		{
+			notebookCount.text = notebooks.ToString();
+		}
+		else
+		{
+			notebookCount.text = notebooks.ToString() + "/" + maxNotebooks.ToString();
+		}
 	}
 
 	public void CollectNotebook()

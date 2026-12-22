@@ -9,19 +9,7 @@ namespace DaldisHouseUD.DialogueSystem
 	{
 		private static bool ConfirmPressed()
 		{
-			if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
-			{
-				return true;
-			}
-			if (DaldiMobileInput.PrimaryClickDown())
-			{
-				return true;
-			}
-			if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began)
-			{
-				return true;
-			}
-			return false;
+			return DaldiMobileInput.ConfirmDown();
 		}
 
 		public static IEnumerator WriteText(Sentence sentance, TMP_Text TextThingy, UnityEvent afterText)

@@ -267,6 +267,7 @@ public class earthboundFight : MonoBehaviour
 	private bool done;
 
 	private bool dead;
+	private int buttonsFrame = -1;
 
 	private void Start()
 	{
@@ -281,11 +282,21 @@ public class earthboundFight : MonoBehaviour
 		UnityEvent unityEvent = new UnityEvent();
 		unityEvent.AddListener(delegate
 		{
-			textin.gameObject.SetActive(false);
+			if (textin != null)
+			{
+				textin.gameObject.SetActive(false);
+			}
 		});
 		unityEvent.AddListener(delegate
 		{
-			buttins.SetActive(true);
+			if (buttins != null)
+			{
+				buttins.SetActive(true);
+			}
+		});
+		unityEvent.AddListener(delegate
+		{
+			buttonsFrame = Time.frameCount;
 		});
 		StartCoroutine(Dialogue.WriteText(startText, textin, unityEvent));
 	}
@@ -296,11 +307,23 @@ public class earthboundFight : MonoBehaviour
 		{
 			background.material.SetFloat("_UnScaledTime", Time.unscaledTime);
 		}
+		if (!dead && buttins != null && buttins.activeSelf && buttonsFrame >= 0 && Time.frameCount > buttonsFrame && DaldiMobileInput.ConfirmDown())
+		{
+			kill();
+		}
 	}
 
 	public void kill()
 	{
-		buttins.SetActive(false);
+		if (dead)
+		{
+			return;
+		}
+		dead = true;
+		if (buttins != null)
+		{
+			buttins.SetActive(false);
+		}
 		StartCoroutine(startDeath());
 	}
 

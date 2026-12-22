@@ -117,6 +117,27 @@ public static class DaldiMobileInput
 		return Input.GetMouseButtonDown(0);
 	}
 
+	public static bool ConfirmDown()
+	{
+		if (UnityEngine.Input.GetKeyDown(KeyCode.Return) || UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter) || UnityEngine.Input.GetKeyDown(KeyCode.Space))
+		{
+			return true;
+		}
+		if (PrimaryClickDown())
+		{
+			return true;
+		}
+		int tc = UnityEngine.Input.touchCount;
+		for (int i = 0; i < tc; i++)
+		{
+			if (UnityEngine.Input.GetTouch(i).phase == TouchPhase.Began)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static float ConsumeLookX()
 	{
 		float value = LookDeltaX;

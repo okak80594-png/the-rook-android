@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Audio;
@@ -55,210 +57,416 @@ public class EndlessController : MonoBehaviour
 	public PrincipalScript mark;
 	private List<GameObject> ActiveCharacters = new List<GameObject>();
 	private List<Vector3> CharOgPositions = new List<Vector3>();
-	private float tickTimer;
-	private float announceTimer;
-	private readonly List<GameObject> spawnedIcons = new List<GameObject>();
 
 	public void StartEndless()
 	{
-		endlessActive = true;
-		if (MaxChars <= 0) MaxChars = 3;
-		if (CharsThisRound <= 0) CharsThisRound = MaxChars;
-		if (StartingTime <= 0f) StartingTime = 120f;
-		CountdownTime = StartingTime;
-		laps = 0;
-		announceTimer = 0f;
-		tickIndex = 0;
-		if (endlessHud != null) endlessHud.SetActive(true);
-		if (HudCharacters != null) HudCharacters.SetActive(true);
-		if (endlessMusic != null)
+		if (Characters != null)
 		{
-			endlessMusic.loop = true;
-			if (!endlessMusic.isPlaying) endlessMusic.Play();
+			if (CharOgPositions.Count != Characters.Length)
+			{
+				CharOgPositions.Clear();
+				for (int i = 0; i < Characters.Length; i++)
+				{
+					Character ch = Characters[i];
+					Vector3 pos = (ch != null && ch.CharacterObject != null) ? ch.CharacterObject.transform.position : Vector3.zero;
+					CharOgPositions.Add(pos);
+				}
+			}
+		}
+		if (gc != null)
+		{
+			if (gc.playerTransform != null)
+			{
+				gc.playerTransform.position = gc.InstaStartPos;
+			}
+			if (gc.player != null)
+			{
+				gc.player.SpeedMultiplier = 1f;
+			}
+			if (gc.baldiScrpt != null)
+			{
+				gc.baldiScrpt.baldiWait = 2.158273f;
+				gc.baldiScrpt.baldiAnger = 0f;
+			}
+			gc.ActivateSpoopMode();
+			if (gc.skyEffects != null)
+			{
+				gc.skyEffects.flashSkyEffect = true;
+			}
+		}
+		CountdownTime = StartingTime;
+		if (endlessHud != null)
+		{
+			endlessHud.SetActive(true);
 		}
 		RandomizeCharacters();
-		UpdateTimerUI();
-		if (startups != null && startups.Length > 0)
+		if (RoundText != null)
 		{
-			StartCoroutine(PlayAnnouncerLine(startups[UnityEngine.Random.Range(0, startups.Length)], false));
+			RoundText.text = "ROUND " + laps;
 		}
+		SaveLoadSystem sls = SaveLoadSystem.Get();
+		if (sls != null && sls.Data != null)
+		{
+			string trackPath = sls.Data.endlessTrackPath;
+			if (!string.IsNullOrEmpty(trackPath) && trackPath != "Default" && File.Exists(trackPath))
+			{
+				AudioClip customClip = DaldisHouseUD.ExtraFuctions.LoadSound(trackPath);
+				if (endlessMusic != null)
+				{
+					endlessMusic.clip = customClip;
+				}
+			}
+		}
+		if (endlessMusic != null)
+		{
+			endlessMusic.Play();
+		}
+		endlessActive = true;
 	}
 
-	private void UpdateTimerUI()
+	private void FlashTimer()
 	{
-		int total = Mathf.Max(0, Mathf.CeilToInt(CountdownTime));
-		int m = total / 60;
-		int s = total % 60;
-		string txt = m.ToString("00") + ":" + s.ToString("00");
-		if (HatTimerText != null) HatTimerText.text = txt;
-		if (HatTimerTextSmal != null) HatTimerTextSmal.text = txt;
-		if (RoundText != null) RoundText.text = "Lap " + (laps + 1);
+		if (HatTimer == null)
+		{
+			return;
+		}
+		HatTimer.localScale = new Vector3(2.25f, 2.25f, 0f);
+		DOTween.To(() => 2.25f, delegate(float x)
+		{
+			if (HatTimer != null)
+			{
+				HatTimer.localScale = new Vector3(x, x, 0f);
+			}
+		}, 2f, 0.25f);
 	}
 
 	private void FixedUpdate()
 	{
-		if (!endlessActive) return;
-		CountdownTime -= Time.fixedDeltaTime;
-		tickTimer += Time.fixedDeltaTime;
-		if (tickTimer >= 1f)
+		if (!endlessActive)
 		{
-			tickTimer -= 1f;
-			TimerTick();
+			return;
 		}
-		if (announceTimer > 0f)
+		CountdownTime -= 0.02f;
+		int whole = Mathf.FloorToInt(CountdownTime);
+		float frac = CountdownTime - (float)whole;
+		if (HatTimerText != null)
 		{
-			announceTimer -= Time.fixedDeltaTime;
-			if (announceTimer <= 0f)
+			HatTimerText.text = whole.ToString();
+		}
+		if (HatTimerTextSmal != null)
+		{
+			HatTimerTextSmal.text = Mathf.FloorToInt(frac * 100f).ToString();
+		}
+		if (frac <= 0.02f)
+		{
+			if (clockTicks != null && clockTicks.Length > 0 && tickIndex >= 0 && tickIndex < clockTicks.Length)
 			{
-				AudioClip line = fortySec;
-				if (CountdownTime <= 15f) line = fifthteenSec;
-				else if (CountdownTime <= 40f) line = fortySec;
-				else if (CountdownTime <= 90f) line = oneMin;
-				else line = twoMin;
-				if (line != null) StartCoroutine(PlayAnnouncerLine(line, false));
+				DaldisHouseUD.SimpleSoundPlayer.PlaySound(clockTicks[tickIndex], 1f, sfxMixer);
+				tickIndex = (tickIndex + 1) % clockTicks.Length;
 			}
-		}
-		UpdateTimerUI();
-		if (CountdownTime <= 0f)
-		{
-			TheCycleContinues();
+			FlashTimer();
+			if (whole >= 2 && whole <= 11 && numbers != null && whole - 2 < numbers.Length && aud != null)
+			{
+				aud.PlayOneShot(numbers[whole - 2]);
+			}
+			if (whole == 0 && aud != null)
+			{
+				aud.PlayOneShot(goodbye);
+			}
+			if (whole == 16)
+			{
+				StartCoroutine(PlayAnnouncerLine(fifthteenSec, false));
+			}
+			if (whole == 41)
+			{
+				StartCoroutine(PlayAnnouncerLine(fortySec, true));
+			}
+			if (whole == 81)
+			{
+				StartCoroutine(PlayAnnouncerLine(oneMin, true));
+			}
+			if (whole == 121)
+			{
+				StartCoroutine(PlayAnnouncerLine(twoMin, true));
+			}
+			if (whole <= 0 && gc != null && gc.player != null)
+			{
+				gc.player.hurt(3);
+			}
 		}
 	}
 
 	public void TheCycleContinues()
 	{
-		laps++;
-		CountdownTime = StartingTime;
-		CharsThisRound = Mathf.Clamp(MaxChars + laps, 1, Characters != null ? Characters.Length : MaxChars);
-		StartCoroutine(NoSignalTransitionOnly());
-		StartCoroutine(TransitionAnimation());
 		ClearCharacters();
+		if (gc != null)
+		{
+			if (gc.playerTransform != null)
+			{
+				gc.playerTransform.position = gc.InstaStartPos;
+			}
+			if (gc.player != null)
+			{
+				gc.player.SpeedMultiplier = 1f;
+			}
+			if (gc.baldiScrpt != null)
+			{
+				gc.baldiScrpt.baldiWait = 2.158273f;
+				gc.baldiScrpt.baldiAnger = 0f;
+			}
+		}
+		if (mark != null)
+		{
+			mark.detentions = 0;
+		}
+		CountdownTime = StartingTime;
+		if (gc != null)
+		{
+			gc.maxNotebooks += 12;
+			gc.exitsReached = 0;
+			gc.UpdateNotebookCount();
+			if (gc.bookIconAnimator != null)
+			{
+				gc.bookIconAnimator.SetTrigger("doorg");
+			}
+		}
+		CharsThisRound = Mathf.Clamp(CharsThisRound + 1, 1, MaxChars);
+		if (gc != null && gc.notebookScripts != null)
+		{
+			for (int i = 0; i < gc.notebookScripts.Length; i++)
+			{
+				NotebookScript notebook = gc.notebookScripts[i];
+				if (notebook != null)
+				{
+					notebook.Respawn();
+				}
+			}
+		}
+		laps++;
+		if (RoundText != null)
+		{
+			RoundText.text = "ROUND " + laps;
+		}
 		RandomizeCharacters();
-		if (startups != null && startups.Length > 0)
-		{
-			StartCoroutine(PlayAnnouncerLine(startups[UnityEngine.Random.Range(0, startups.Length)], false));
-		}
-		if (numbers != null && numbers.Length > 0)
-		{
-			StartCoroutine(PlayAnnouncerLine(numbers[UnityEngine.Random.Range(0, numbers.Length)], false));
-		}
+		StartCoroutine(TransitionAnimation());
 	}
 
 	public void RandomizeCharacters()
 	{
-		ActiveCharacters.Clear();
-		CharOgPositions.Clear();
-		if (Characters == null) return;
-		int target = Mathf.Clamp(CharsThisRound, 1, Characters.Length);
-		List<int> pool = new List<int>();
+		if (Characters == null || Characters.Length == 0)
+		{
+			return;
+		}
+		List<int> available = new List<int>();
 		for (int i = 0; i < Characters.Length; i++)
 		{
-			if (Characters[i] != null && Characters[i].CharacterObject != null) pool.Add(i);
+			Character candidate = Characters[i];
+			if (candidate == null) continue;
+			if (candidate.CharacterObject == null) continue;
+			if (ActiveCharacters.Contains(candidate.CharacterObject)) continue;
+			available.Add(i);
 		}
-		for (int n = 0; n < target && pool.Count > 0; n++)
+		int target = CharsThisRound;
+		if (target > available.Count) target = available.Count;
+		for (int n = 0; n < target; n++)
 		{
-			int pick = UnityEngine.Random.Range(0, pool.Count);
-			int idx = pool[pick];
-			pool.RemoveAt(pick);
-			Character c = Characters[idx];
-			CharOgPositions.Add(c.CharacterObject.transform.position);
+			int pick = UnityEngine.Random.Range(0, available.Count);
+			Character c = Characters[available[pick]];
+			available.RemoveAt(pick);
+			if (c == null) continue;
+			if (c.CharacterObject == null) continue;
 			c.CharacterObject.SetActive(true);
+			SpawnCharacterIcon(c);
 			ActiveCharacters.Add(c.CharacterObject);
-			SpawnIcon(c);
 		}
-		if (mindwaveThing != null) mindwaveThing.SetActive(true);
 	}
 
-	private void SpawnIcon(Character c)
+	private void SpawnCharacterIcon(Character c)
 	{
-		if (HudCharacters == null || charIconPrefab == null) return;
+		if (c == null) return;
+		if (charIconPrefab == null) return;
+		if (HudCharacters == null) return;
 		GameObject icon = Instantiate(charIconPrefab, HudCharacters.transform);
-		icon.SetActive(true);
-		Image img = icon.GetComponentInChildren<Image>();
-		if (img != null)
+		if (icon == null) return;
+		if (!icon.activeSelf) icon.SetActive(true);
+		Image img = icon.GetComponent<Image>();
+		if (img == null) return;
+		if (c.isHeroin)
 		{
-			if (c.isHeroin && HerobrineOnlyIcons != null && HerobrineOnlyIcons.Length > 0)
+			if (HerobrineOnlyIcons != null && HerobrineOnlyIcons.Length > 0)
 			{
-				img.sprite = HerobrineOnlyIcons[UnityEngine.Random.Range(0, HerobrineOnlyIcons.Length)];
+				int idx = UnityEngine.Random.Range(0, HerobrineOnlyIcons.Length);
+				img.sprite = HerobrineOnlyIcons[idx];
 			}
-			else if (c.Icon != null)
-			{
-				img.sprite = c.Icon;
-			}
+			return;
 		}
-		spawnedIcons.Add(icon);
+		img.sprite = c.Icon;
 	}
 
 	public void ClearCharacters()
 	{
-		for (int i = 0; i < ActiveCharacters.Count; i++)
+		if (ActiveCharacters != null)
 		{
-			if (ActiveCharacters[i] != null)
+			ActiveCharacters.Clear();
+		}
+		if (Characters != null)
+		{
+			for (int i = 0; i < Characters.Length; i++)
 			{
-				ActiveCharacters[i].SetActive(false);
-				if (i < CharOgPositions.Count)
+				Character c = Characters[i];
+				if (c == null || c.CharacterObject == null)
 				{
-					ActiveCharacters[i].transform.position = CharOgPositions[i];
+					continue;
 				}
+				if (CharOgPositions != null && i < CharOgPositions.Count)
+				{
+					c.CharacterObject.transform.position = CharOgPositions[i];
+				}
+				c.CharacterObject.SetActive(false);
 			}
 		}
-		ActiveCharacters.Clear();
-		CharOgPositions.Clear();
-		for (int i = 0; i < spawnedIcons.Count; i++)
+		if (HudCharacters != null)
 		{
-			if (spawnedIcons[i] != null) Destroy(spawnedIcons[i]);
+			Transform hudTransform = HudCharacters.transform;
+			for (int i = hudTransform.childCount - 1; i >= 0; i--)
+			{
+				Destroy(hudTransform.GetChild(i).gameObject);
+			}
 		}
-		spawnedIcons.Clear();
-		if (mindwaveThing != null) mindwaveThing.SetActive(false);
+		if (gc != null && gc.killedNpcs != null)
+		{
+			for (int i = 0; i < gc.killedNpcs.Count; i++)
+			{
+				Coroutine routine = gc.killedNpcs[i];
+				if (routine != null)
+				{
+					gc.StopCoroutine(routine);
+				}
+			}
+			gc.killedNpcs.Clear();
+		}
 	}
 
 	public IEnumerator TransitionAnimation()
 	{
-		if (aud != null && TransitionSound != null) aud.PlayOneShot(TransitionSound);
-		if (mindwaveThing != null)
+		if (gc != null)
 		{
-			mindwaveThing.SetActive(true);
-			yield return new WaitForSeconds(0.4f);
-			mindwaveThing.SetActive(false);
+			gc.learningActive = true;
 		}
-		yield return new WaitForSeconds(0.3f);
+		if (filter != null)
+		{
+			DOTween.To(() => filter.cutoffFrequency, delegate(float x)
+			{
+				if (filter != null)
+				{
+					filter.cutoffFrequency = x;
+				}
+			}, 2500f, 0.5f);
+		}
+		StartCoroutine(DaldisHouseUD.ExtraFuctions.ImageStay(0.5f, nosignal, nosignalBeep, sfxMixer, true));
+		yield return new WaitForSecondsRealtime(0.5f);
+		if (TransitionSound != null && transitionImages != null && transitionImages.Length > 0)
+		{
+			Sprite chosen = transitionImages[UnityEngine.Random.Range(0, transitionImages.Length)];
+			float length = TransitionSound.length;
+			StartCoroutine(DaldisHouseUD.ExtraFuctions.ImageStay(length, chosen, TransitionSound, sfxMixer, false));
+			yield return new WaitForSecondsRealtime(length);
+		}
+		StartCoroutine(DaldisHouseUD.ExtraFuctions.ImageStay(0.5f, nosignal, nosignalBeep, sfxMixer, true));
+		yield return new WaitForSecondsRealtime(0.5f);
+		if (filter != null)
+		{
+			DOTween.To(() => filter.cutoffFrequency, delegate(float x)
+			{
+				if (filter != null)
+				{
+					filter.cutoffFrequency = x;
+				}
+			}, 22000f, 0.5f);
+		}
+		if (gc != null)
+		{
+			gc.learningActive = false;
+		}
 	}
 
 	public IEnumerator NoSignalTransitionOnly()
 	{
-		if (filter != null) filter.cutoffFrequency = 500f;
-		if (aud != null && nosignalBeep != null)
+		if (gc != null)
 		{
-			aud.outputAudioMixerGroup = sfxMixer;
-			aud.PlayOneShot(nosignalBeep);
+			gc.learningActive = true;
 		}
-		yield return new WaitForSeconds(0.5f);
-		if (filter != null) filter.cutoffFrequency = 22000f;
+		if (filter != null)
+		{
+			DOTween.To(() => filter.cutoffFrequency, delegate(float x)
+			{
+				if (filter != null)
+				{
+					filter.cutoffFrequency = x;
+				}
+			}, 2500f, 0.25f);
+		}
+		StartCoroutine(DaldisHouseUD.ExtraFuctions.ImageStay(0.5f, nosignal, nosignalBeep, sfxMixer, true));
+		yield return new WaitForSecondsRealtime(0.5f);
+		if (filter != null)
+		{
+			DOTween.To(() => filter.cutoffFrequency, delegate(float x)
+			{
+				if (filter != null)
+				{
+					filter.cutoffFrequency = x;
+				}
+			}, 22000f, 0.25f);
+		}
+		if (gc != null)
+		{
+			gc.learningActive = false;
+		}
 	}
 
 	public void TimerTick()
 	{
-		if (aud != null && clockTicks != null && clockTicks.Length > 0)
+		if (clockTicks != null && clockTicks.Length > 0)
 		{
-			aud.outputAudioMixerGroup = sfxMixer;
-			aud.PlayOneShot(clockTicks[tickIndex % clockTicks.Length]);
-			tickIndex++;
+			if (tickIndex >= 0 && tickIndex < clockTicks.Length)
+			{
+				DaldisHouseUD.SimpleSoundPlayer.PlaySound(clockTicks[tickIndex], 1f, sfxMixer);
+			}
+			tickIndex = (tickIndex + 1) % clockTicks.Length;
 		}
-		announceTimer = 1f;
+		FlashTimer();
 	}
 
 	public IEnumerator PlayAnnouncerLine(AudioClip line, bool insult = true)
 	{
-		if (line == null) yield break;
-		if (insult && insults != null && insults.Length > 0 && UnityEngine.Random.value < 0.35f)
+		if (line == null)
 		{
-			line = insults[UnityEngine.Random.Range(0, insults.Length)];
+			yield break;
+		}
+		if (startups != null && startups.Length > 0 && aud != null)
+		{
+			AudioClip startup = startups[UnityEngine.Random.Range(0, startups.Length)];
+			if (startup != null)
+			{
+				aud.PlayOneShot(startup);
+				yield return new WaitForSeconds(startup.length);
+			}
 		}
 		if (aud != null)
 		{
-			aud.outputAudioMixerGroup = sfxMixer;
 			aud.PlayOneShot(line);
+			if (insult)
+			{
+				yield return new WaitForSeconds(line.length);
+				if (insults != null && insults.Length > 0)
+				{
+					AudioClip insultClip = insults[UnityEngine.Random.Range(0, insults.Length)];
+					if (insultClip != null)
+					{
+						aud.PlayOneShot(insultClip);
+					}
+				}
+			}
 		}
-		yield return new WaitForSeconds(Mathf.Min(3f, line.length));
 	}
 }
