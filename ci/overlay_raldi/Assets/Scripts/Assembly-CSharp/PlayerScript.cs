@@ -376,9 +376,10 @@ public class PlayerScript : MonoBehaviour
 
 	private void MouseMove()
 	{
-		float look = Input.GetAxis("Mouse X") + RaldiMobileInput.ConsumeLookX();
+		float desktopLook = Input.touchSupported ? 0f : Input.GetAxis("Mouse X");
+		float mobileLook = RaldiMobileInput.ConsumeLookX();
 		playerRotation.eulerAngles = new Vector3(playerRotation.eulerAngles.x, playerRotation.eulerAngles.y, fliparoo);
-		playerRotation.eulerAngles += Vector3.up * look * mouseSensitivity * Time.timeScale * flipaturn;
+		playerRotation.eulerAngles += Vector3.up * (desktopLook * mouseSensitivity + mobileLook) * Time.timeScale * flipaturn;
 		base.transform.rotation = playerRotation;
 	}
 
