@@ -186,6 +186,19 @@ public sealed class RaldiMobileControls : MonoBehaviour
 		{
 			trackPad = GetCompInChildren<TouchTrackPad>(panelT);
 		}
+		// Runtime-only: stretch the existing invisible trackpad over the whole
+		// screen. The prefab asset itself stays untouched.
+		if (trackPad != null)
+		{
+			RectTransform trackRect = trackPad.transform as RectTransform;
+			if (trackRect != null)
+			{
+				trackRect.anchorMin = Vector2.zero;
+				trackRect.anchorMax = Vector2.one;
+				trackRect.anchoredPosition = Vector2.zero;
+				trackRect.sizeDelta = Vector2.zero;
+			}
+		}
 
 		interactTb = GetButton(panelT, "Interact");
 		useTb = GetButton(panelT, "Use");
