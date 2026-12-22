@@ -35,9 +35,9 @@ public static class RaldiBuild
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "3.0.2.1";
             PlayerSettings.Android.bundleVersionCode = 3021;
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.raldiscrackhouse");
-            PlayerSettings.companyName = "Narezany";
-            PlayerSettings.productName = "Raldi's Crackhouse";
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.bbig");
+            PlayerSettings.companyName = "OE77 Studios";
+            PlayerSettings.productName = "BBIG";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
