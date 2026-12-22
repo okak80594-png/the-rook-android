@@ -7,6 +7,8 @@ public class EnterNameScript : MonoBehaviour
 
 	private bool wasFocused;
 
+	private bool submitted;
+
 	private void Awake()
 	{
 		if (PlayerPrefs.HasKey("Name") && PlayerPrefs.GetInt("Renaming", 0) != 1)
@@ -17,17 +19,37 @@ public class EnterNameScript : MonoBehaviour
 
 	private void Start()
 	{
-		if (name != null)
+		if (name == null)
 		{
-			name.text = PlayerPrefs.GetString("Name", "");
-			name.onEndEdit.AddListener(OnEndEdit);
-			name.ActivateInputField();
+			return;
 		}
+		name.shouldHideSoftKeyboard = false;
+		name.shouldHideMobileInput = false;
+		name.lineType = TMP_InputField.LineType.SingleLine;
+		name.keyboardType = TouchScreenKeyboardType.Default;
+		name.text = PlayerPrefs.GetString("Name", "");
+		name.onEndEdit.AddListener(OnEndEdit);
+		name.onSubmit.AddListener(OnEndEdit);
+		StartCoroutine(FocusFieldNextFrame());
+	}
+
+	private System.Collections.IEnumerator FocusFieldNextFrame()
+	{
+		yield return null;
+		if (name == null || submitted)
+		{
+			yield break;
+		}
+		if (UnityEngine.EventSystems.EventSystem.current != null)
+		{
+			UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(name.gameObject);
+		}
+		name.ActivateInputField();
 	}
 
 	private void Update()
 	{
-		if (name == null)
+		if (name == null || submitted)
 		{
 			return;
 		}
@@ -39,8 +61,8 @@ public class EnterNameScript : MonoBehaviour
 		if (name.isFocused)
 		{
 			wasFocused = true;
-			// RS3/Android soft keyboards often only dismiss on Done; treat the
-			// hardware back / keyboard close as submit when text is valid.
+			// Hardware back / keyboard close on Android is treated as submit
+			// when something was typed.
 			if (Input.GetKeyDown(KeyCode.Escape) && !string.IsNullOrWhiteSpace(name.text))
 			{
 				TrySubmit();
@@ -60,11 +82,12 @@ public class EnterNameScript : MonoBehaviour
 
 	private void TrySubmit()
 	{
-		if (name == null || string.IsNullOrWhiteSpace(name.text))
+		if (submitted || name == null || string.IsNullOrWhiteSpace(name.text))
 		{
 			return;
 		}
-		PlayerPrefs.SetString("Name", name.text.Trim());
+		submitted = true;
+		PlayerPrefs.SetString("Name", name.text.Replace("\n", "").Replace("\r", "").Trim());
 		PlayerPrefs.SetInt("Renaming", 0);
 		PlayerPrefs.Save();
 		LoadScene("MainMenu");
