@@ -444,6 +444,49 @@ for p in iter_files(asm_cs, {'.cs'}):
         input_files += 1
 log('legacy Input rewrites: %d in %d files' % (input_rewrites, input_files))
 
+# ------------------------------------------ mobile-world Fixups
+# World camera renders into a half-res RT; raycasts must use camera pixel space.
+center_old = 'new Vector3(Screen.width / 2, Screen.height / 2, 0f)'
+center_new = 'new Vector3(Camera.main.pixelWidth / 2, Camera.main.pixelHeight / 2, 0f)'
+center_files = 0
+center_hits = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s or center_old not in s:
+        continue
+    cnt = s.count(center_old)
+    write_text(p, s.replace(center_old, center_new))
+    center_files += 1
+    center_hits += cnt
+log('camera-pixel center raycasts: %d in %d files' % (center_hits, center_files))
+
+# SettingsManager: no PC resolution switching on Android + cap render distance,
+# and keep the 90 FPS target when VSync is off.
+sm_path = os.path.join(asm_cs, 'SettingsManager.cs')
+sm = read_text(sm_path)
+if sm:
+    sm2 = sm.replace('RenderDistance = PlayerPrefs.GetFloat("RenderDistance");',
+                     'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 85f);')
+    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 90;')
+    old_res = """	public void UpdateResolution()
+	{
+		if (fullscreen)
+		{
+			Screen.SetResolution(resolution.width, resolution.height, FullScreenMode.FullScreenWindow);
+		}
+		else if (!fullscreen)
+		{
+			Screen.SetResolution(resolution.width, resolution.height, FullScreenMode.Windowed);
+		}
+	}"""
+    if old_res in sm2:
+        sm2 = sm2.replace(old_res, "\tpublic void UpdateResolution()\n\t{\n\t\t// Android port: stay at native resolution.\n\t}")
+    if sm2 != sm:
+        write_text(sm_path, sm2)
+        log('patched SettingsManager (no resolution switch, render distance <= 85, 90 fps cap)')
+    else:
+        log('WARNING SettingsManager mobile patch matched nothing')
+
 # ----------------------------- decompiler artifact cleanup (C# compile fixes)
 attr_re = re.compile(
     r'\[(?:(?:return|field|param|method):\s*)?(?:global::)?(?:System\.Runtime\.CompilerServices\.)?Nullable(?:Context)?(?:Attribute)?\([^)]*\)\]\s*'

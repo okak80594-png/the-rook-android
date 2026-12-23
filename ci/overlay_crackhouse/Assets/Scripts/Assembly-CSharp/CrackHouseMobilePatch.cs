@@ -74,6 +74,12 @@ public static class CrackHouseMobilePatch
 			QualitySettings.lodBias = 0.3f;
 			QualitySettings.maximumLODLevel = 0;
 			QualitySettings.particleRaycastBudget = 4;
+			QualitySettings.masterTextureLimit = 1;
+			float rd = PlayerPrefs.GetFloat("RenderDistance");
+			if (rd <= 0f || rd > 85f)
+			{
+				PlayerPrefs.SetFloat("RenderDistance", 85f);
+			}
 			Application.targetFrameRate = 90;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 		}
@@ -267,9 +273,9 @@ public static class CrackHouseMobilePatch
 			nextDebugSearch = Time.unscaledTime + 0.25f;
 			PollDebugMenu();
 		}
-		if (!menuModesUnlocked && Time.unscaledTime >= nextMenuPoll)
+		if (Time.unscaledTime >= nextMenuPoll)
 		{
-			nextMenuPoll = Time.unscaledTime + 0.2f;
+			nextMenuPoll = Time.unscaledTime + 0.15f;
 			UnlockMenuModes();
 		}
 		HandleTab();
@@ -394,57 +400,64 @@ public static class CrackHouseMobilePatch
 
 	private static void UnlockMenuModes()
 	{
-		if (SceneManager.GetActiveScene().name != "MainMenu")
+		try
 		{
-			return;
-		}
-		MainMenuScript mms = Object.FindObjectOfType<MainMenuScript>();
-		PlayerStats stats = Object.FindObjectOfType<PlayerStats>();
-		if (mms == null && stats == null)
-		{
-			return;
-		}
-		// Unlock Ishaan mode (needed by GameControllerScript.StartGame) without
-		// touching any completion flags/badges (storyModeWon, beatHardMode, theEnd).
-		if (stats != null && stats.data != null && !stats.data.ishaanModeUnlocked)
-		{
-			stats.data.ishaanModeUnlocked = true;
-			stats.Save();
-		}
-		if (mms != null)
-		{
-			if (mms.hardModeButton != null)
+			if (SceneManager.GetActiveScene().name != "MainMenu")
 			{
-				for (int i = 0; i < mms.hardModeButton.Length; i++)
-				{
-					Button b = mms.hardModeButton[i];
-					if (b == null) continue;
-					if (!b.interactable) b.interactable = true;
-					Image img = b.GetComponent<Image>();
-					if (img != null) img.color = Color.white;
-				}
+				return;
 			}
-			if (mms.hardModeDesc != null)
+			MainMenuScript mms = Object.FindObjectOfType<MainMenuScript>();
+			PlayerStats stats = Object.FindObjectOfType<PlayerStats>();
+			if (mms == null && stats == null)
 			{
-				for (int i = 0; i < mms.hardModeDesc.Length; i++)
+				return;
+			}
+			// Unlock Ishaan mode (needed by GameControllerScript.StartGame) without
+			// touching completion flags/badges (storyModeWon, beatHardMode, theEnd).
+			if (stats != null && stats.data != null && !stats.data.ishaanModeUnlocked)
+			{
+				stats.data.ishaanModeUnlocked = true;
+				stats.Save();
+			}
+			if (mms != null)
+			{
+				if (mms.hardModeButton != null)
 				{
-					if (mms.hardModeDesc[i] == null) continue;
-					if (i == 0)
+					for (int i = 0; i < mms.hardModeButton.Length; i++)
 					{
-						mms.hardModeDesc[i].text = "Can you beat Raldi's hardest challenge yet?";
-					}
-					else if (i == 1)
-					{
-						mms.hardModeDesc[i].text = "10/10...\nDo you have what it takes?";
+						Button b = mms.hardModeButton[i];
+						if (b == null) continue;
+						if (!b.interactable) b.interactable = true;
+						Image img = b.GetComponent<Image>();
+						if (img != null && img.color != Color.white) img.color = Color.white;
 					}
 				}
-			}
-			if (mms.ishaanMode != null && !mms.ishaanMode.activeSelf)
-			{
-				mms.ishaanMode.SetActive(true);
+				if (mms.hardModeDesc != null)
+				{
+					for (int i = 0; i < mms.hardModeDesc.Length; i++)
+					{
+						if (mms.hardModeDesc[i] == null) continue;
+						if (i == 0)
+						{
+							if (mms.hardModeDesc[i].text != "Can you beat Raldi's hardest challenge yet?")
+								mms.hardModeDesc[i].text = "Can you beat Raldi's hardest challenge yet?";
+						}
+						else if (i == 1)
+						{
+							string dt = "10/10...\nDo you have what it takes?";
+							if (mms.hardModeDesc[i].text != dt) mms.hardModeDesc[i].text = dt;
+						}
+					}
+				}
+				if (mms.ishaanMode != null && !mms.ishaanMode.activeSelf)
+				{
+					mms.ishaanMode.SetActive(true);
+				}
 			}
 		}
-		menuModesUnlocked = true;
+		catch (System.Exception)
+		{
+		}
 	}
 
 	private static void OnDebugToggleChanged(bool isOn)
