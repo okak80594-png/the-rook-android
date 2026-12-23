@@ -600,10 +600,6 @@ public class GameControllerScript : MonoBehaviour
 	{
 		cullingMask = camera.cullingMask;
 		audioDevice = GetComponent<AudioSource>();
-		if (audioDevice == null)
-		{
-			audioDevice = gameObject.AddComponent<AudioSource>();
-		}
 		sm = Object.FindObjectOfType<SubtitleManager>();
 		audioQueue = GetComponent<AudioQueueScript>();
 		LockMouse();
@@ -614,12 +610,8 @@ public class GameControllerScript : MonoBehaviour
 		HandleGamemode();
 		HandleFunSettings();
 		HandleCheats();
-		targetSchoolColor = Color.white;
-		if (RenderSettings.skybox != null)
-		{
-			RenderSettings.skybox.SetColor("_Tint", Color.white);
-		}
-		Time.timeScale = Mathf.Clamp(timerSca, 0.05f, 4f);
+		if (RenderSettings.skybox != null) RenderSettings.skybox.SetColor("_Tint", Color.white);
+		Time.timeScale = timerSca;
 	}
 
 	private void HandleGamemode()
@@ -648,9 +640,11 @@ public class GameControllerScript : MonoBehaviour
 		{
 			if (baldMan != null) baldMan.SetActive(true);
 			if (baldManCount != null) baldManCount.SetActive(true);
-			bool raldiOn = PlayerPrefs.GetInt("Raldi", 0) == 1;
-			if (raldMan != null) raldMan.SetActive(raldiOn);
-			if (raldManCount != null) raldManCount.SetActive(raldiOn);
+			if (PlayerPrefs.GetInt("Raldi", 0) == 1)
+			{
+				if (raldMan != null) raldMan.SetActive(true);
+				if (raldManCount != null) raldManCount.SetActive(true);
+			}
 		}
 		else if (mode == "reflex")
 		{
@@ -668,57 +662,39 @@ public class GameControllerScript : MonoBehaviour
 
 	private void HandleFunSettings()
 	{
-		if (PlayerPrefs.GetInt("FastAsFuck", 0) == 1)
+		if (PlayerPrefs.GetInt("FastAsFuck", 0) == 1) timerSca = 2f;
+		if (PlayerPrefs.GetInt("CurrencyChaos", 0) == 1 && cs != null) cs.gameObject.SetActive(true);
+		if (PlayerPrefs.GetInt("LetsGoGambling", 0) == 1)
 		{
-			timerSca = 2f;
+			if (vendingMachines != null) vendingMachines.SetActive(false);
+			if (slotMachines != null) slotMachines.SetActive(true);
 		}
-		if (cs != null)
+		if (PlayerPrefs.GetInt("MathMachines", 0) == 1)
 		{
-			cs.gameObject.SetActive(PlayerPrefs.GetInt("CurrencyChaos", 0) == 1);
+			if (noteboos != null) noteboos.SetActive(false);
+			if (mathMachines != null) mathMachines.SetActive(true);
 		}
-		bool gambling = PlayerPrefs.GetInt("LetsGoGambling", 0) == 1;
-		if (vendingMachines != null) vendingMachines.SetActive(gambling);
-		if (slotMachines != null) slotMachines.SetActive(gambling);
-		bool math = PlayerPrefs.GetInt("MathMachines", 0) == 1;
-		if (noteboos != null) noteboos.SetActive(!math);
-		if (mathMachines != null) mathMachines.SetActive(math);
 		if (PlayerPrefs.GetInt("NoBaldicator", 0) == 1 && baldiScrpt != null && baldiScrpt.Baldicator != null)
-		{
 			baldiScrpt.Baldicator.gameObject.SetActive(false);
-		}
 		if (PlayerPrefs.GetInt("NoDesks", 0) == 1)
 		{
 			GameObject[] desks = GameObject.FindGameObjectsWithTag("WoodObjec");
-			for (int i = 0; i < desks.Length; i++)
-			{
-				Object.Destroy(desks[i]);
-			}
+			for (int i = 0; i < desks.Length; i++) Object.Destroy(desks[i]);
 		}
 		if (PlayerPrefs.GetInt("IForgor", 0) == 1)
 		{
-			for (int j = 0; j < itemTextures.Length; j++)
-			{
-				if (forgorSprite != null)
-				{
-					itemTextures[j] = forgorSprite.texture;
-				}
-			}
-			for (int k = 1; k < itemNames.Length; k++)
-			{
-				itemNames[k] = "???";
-			}
+			for (int j = 0; j < itemTextures.Length; j++) itemTextures[j] = forgorSprite.texture;
+			for (int k = 1; k < itemNames.Length; k++) itemNames[k] = "???";
 		}
 		if (PlayerPrefs.GetInt("LightsOut", 0) == 1)
 		{
 			NightTextAndShit();
-		}
-		if (mode == "pizza")
-		{
-			targetSchoolColor = Color.black;
-			RenderSettings.ambientLight = Color.black;
+			if (mode != "pizza") targetSchoolColor = Color.black;
+			else RenderSettings.ambientLight = Color.black;
 			if (Camera.main != null)
 			{
-				Camera.main.enabled = true;
+				Light l = Camera.main.GetComponent<Light>();
+				if (l != null) l.enabled = true;
 			}
 		}
 		debugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
@@ -726,10 +702,8 @@ public class GameControllerScript : MonoBehaviour
 
 	private void HandleCheats()
 	{
-		if (PlayerPrefs.GetInt("PrincipalBreak", 0) == 1 && officePartyMusic != null)
-		{
-			officePartyMusic.SetActive(true);
-		}
+		if (PlayerPrefs.GetInt("LegDay", 0) == 1 && TimePlayer.Instance != null) TimePlayer.Instance.timeScale = 2f;
+		if (PlayerPrefs.GetInt("PrincipalBreak", 0) == 1 && officePartyMusic != null) officePartyMusic.SetActive(true);
 	}
 
 	private void SetupReflexMode()
@@ -743,9 +717,15 @@ public class GameControllerScript : MonoBehaviour
 	{
 		ReflexAndPacmanShit();
 		RenderSettings.ambientLight = Color.black;
-		Light l = player.gameObject.AddComponent<Light>();
-		l.range = 20f;
-		l.renderMode = LightRenderMode.ForcePixel;
+		if (player != null)
+		{
+			Light l = player.gameObject.AddComponent<Light>();
+			if (l != null)
+			{
+				l.range = 20f;
+				l.renderMode = LightRenderMode.ForcePixel;
+			}
+		}
 		if (pacman != null) pacman.gameObject.SetActive(true);
 		if (dotIcon != null) dotIcon.SetActive(true);
 		if (dotCount != null) dotCount.gameObject.SetActive(true);
@@ -762,19 +742,29 @@ public class GameControllerScript : MonoBehaviour
 	private void SetupPizzaMadness()
 	{
 		if (baldiScrpt != null) baldiScrpt.ActivateEndlessBehavior();
-		if (timer != null && musicBeat != null)
+		if (musicBeat != null)
 		{
-			timer.StartWarTimer(true);
+			musicBeat.beatHit.AddListener(BeatHit);
+			if (timer != null)
+			{
+				musicBeat.BPM = timer.curBpm;
+				musicBeat.syncBPM();
+			}
 		}
-		ActivateSpoopMode();
-		if (quarter != null) quarter.SetActive(true);
-		if (schoolMusic != null) schoolMusic.Stop();
-		bool completed = PlayerPrefs.GetInt("ModeCompleted" + mode, 0) == 1;
-		if (portals != null)
+		if (!extreme)
+		{
+			ActivateSpoopMode();
+			if (quarter != null) quarter.SetActive(true);
+		}
+		else if (schoolMusic != null)
+		{
+			schoolMusic.Stop();
+		}
+		if (PlayerPrefs.GetInt("ModeCompleted" + mode, 0) == 1 && portals != null)
 		{
 			for (int i = 0; i < portals.Length; i++)
 			{
-				if (portals[i] != null) portals[i].gameObject.SetActive(completed ? i < 3 : i == 0);
+				if (portals[i] != null) portals[i].gameObject.SetActive(true);
 			}
 		}
 	}
@@ -783,24 +773,24 @@ public class GameControllerScript : MonoBehaviour
 	{
 		if (schoolMusic != null) schoolMusic.Stop();
 		if (baldiTutor != null) baldiTutor.SetActive(false);
-		if (quarter != null) quarter.SetActive(false);
+		if (quarter != null) quarter.SetActive(true);
 		NightTextAndShit();
 		if (disableOnReflexAndPacman != null) disableOnReflexAndPacman.SetActive(false);
-		if (chalkErasers != null) chalkErasers.SetActive(false);
-		if (mode != "oppo")
+		if (chalkErasers != null) chalkErasers.SetActive(true);
+		if (extreme && mode != "oppo")
 		{
-			if (principal != null) principal.SetActive(false);
-			if (crafters != null) crafters.SetActive(false);
-			if (playtime != null) playtime.SetActive(false);
-			if (gottaSweep != null) gottaSweep.SetActive(false);
-			if (bully != null) bully.SetActive(false);
-			if (firstPrize != null) firstPrize.SetActive(false);
+			if (principal != null) principal.SetActive(true);
+			if (crafters != null) crafters.SetActive(true);
+			if (playtime != null) playtime.SetActive(true);
+			if (gottaSweep != null) gottaSweep.SetActive(true);
+			if (bully != null) bully.SetActive(true);
+			if (firstPrize != null) firstPrize.SetActive(true);
 		}
 	}
 
 	private void NightTextAndShit()
 	{
-		if (nightSkybox != null) RenderSettings.skybox = nightSkybox;
+		RenderSettings.skybox = nightSkybox;
 		if (notebookCount != null) notebookCount.color = Color.white;
 		if (itemText != null) itemText.color = Color.white;
 		if (scoreText != null) scoreText.color = Color.white;
@@ -808,28 +798,32 @@ public class GameControllerScript : MonoBehaviour
 
 	private void SetupBsodaMode()
 	{
-		CollectItem(4, true);
-		CollectItem(4, true);
-		CollectItem(4, true);
+		int id = extreme ? 12 : 4;
+		CollectItem(id, true);
+		CollectItem(id, true);
+		CollectItem(id, true);
 		if (disableOnBsodaChallenge != null)
 		{
 			for (int i = 0; i < disableOnBsodaChallenge.Length; i++)
-			{
 				if (disableOnBsodaChallenge[i] != null) disableOnBsodaChallenge[i].SetActive(false);
-			}
 		}
 		if (schoolMusic != null) schoolMusic.Stop();
 	}
 
 	private void SetupDeafMode()
 	{
-		AudioListener.volume = 0.03f;
-		GameObject[] npcs = GameObject.FindGameObjectsWithTag("NPC");
-		for (int i = 0; i < npcs.Length; i++)
+		AudioListener.volume = 0f;
+		if (extreme)
 		{
-			if (npcs[i].GetComponent<BaldiScript>() == null && npcs[i].GetComponent<PrincipalScript>() == null)
+			GameObject[] npcs = GameObject.FindGameObjectsWithTag("NPC");
+			for (int i = 0; i < npcs.Length; i++)
 			{
-				npcs[i].SetActive(false);
+				if (npcs[i] == null) continue;
+				foreach (Transform child in npcs[i].transform)
+				{
+					if (child != null && child.GetComponent<AudioSource>() != null)
+						child.gameObject.SetActive(false);
+				}
 			}
 		}
 	}
@@ -1041,32 +1035,60 @@ public class GameControllerScript : MonoBehaviour
 	public void UpdateNotebookCount()
 	{
 		if (notebookCount != null)
+			notebookCount.text = mode == "endless" ? notebooks.ToString() : notebooks.ToString() + "/" + maxNotebooks.ToString();
+		if (notebooks == maxNotebooks)
 		{
-			int maxN = maxNotebooks > 0 ? maxNotebooks : 7;
-			notebookCount.text = notebooks + "/" + maxN;
-		}
-		if (notebookHud != null) notebookHud.SetTrigger("speen");
-		if (mode == "pacman")
-		{
-			if (dots >= maxDots && maxDots > 0)
+			if (mode == "pacman")
+			{
+				if (dots == maxDots) ActivateFinaleMode();
+			}
+			else
 			{
 				ActivateFinaleMode();
 			}
-			return;
-		}
-		if (notebooks >= (maxNotebooks > 0 ? maxNotebooks : (mode == "story" ? 7 : 7)))
-		{
-			ActivateFinaleMode();
-		}
-		if (mode != "endless" && mode != "pacman")
-		{
-			if (notebookCount != null) notebookCount.text = notebooks + "/" + (maxNotebooks > 0 ? maxNotebooks : 7);
-			if (notebooks >= (mode == "story" ? 7 : (maxNotebooks > 0 ? maxNotebooks : 7)))
+			if (mode != "pizza" && (mrBeast == null || !mrBeast.angry))
 			{
-				if (notebooksHud != null) notebooksHud.SetActive(false);
-				if (exitsHud != null) exitsHud.SetActive(true);
-				UpdateExitCount();
+				if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled && btv != null)
+				{
+					if (raldi != null && raldi.isActiveAndEnabled) btv.QueueRequest(true, 0, btv.aud_BaldiFunnyRaldi);
+					else btv.QueueRequest(true, 0, btv.aud_BaldiFunny);
+				}
+				if (raldi != null && raldi.isActiveAndEnabled && rtv != null)
+					rtv.QueueRequest(true, 0, rtv.aud_BaldiFunny);
 			}
+		}
+		bool rbp = mode != "endless" && notebooks == maxNotebooks;
+		if (rbp)
+		{
+			UpdateExitCount();
+			if (mode != "pizza" && (mrBeast == null || !mrBeast.angry))
+			{
+				if (mode == "bsoda" || mode == "pacman")
+				{
+					if (mode == "pacman" && dots == maxDots && otherMusic != null)
+					{
+						otherMusic.clip = aud_Pacman;
+						otherMusic.Play();
+					}
+				}
+				else if (raldi != null && raldi.isActiveAndEnabled)
+				{
+					StartCoroutine(SpawnSickoRaldi());
+				}
+				else if (otherMusic != null)
+				{
+					if (!jeffyActive && mode != "oppo") otherMusic.clip = aud_Escape;
+					else if (mode == "oppo") otherMusic.clip = aud_OppoEscape;
+					else otherMusic.clip = aud_JeffyEscape;
+					if (PlayerPrefs.GetInt("LightsOut", 0) != 1 && mode != "reflex") otherMusic.Play();
+				}
+				if (otherMusic != null) otherMusic.loop = true;
+			}
+		}
+		else
+		{
+			if (notebooksHud != null) notebooksHud.SetActive(true);
+			if (exitsHud != null) exitsHud.SetActive(false);
 		}
 	}
 
@@ -1094,76 +1116,63 @@ public class GameControllerScript : MonoBehaviour
 
 	public void CollectNotebook()
 	{
-		if (mode == "pacman")
-		{
-			CollectDot();
-			return;
-		}
 		notebooks++;
 		UpdateNotebookCount();
+		AudioClip clip = PlayerPrefs.GetInt("FunnyNotebookSprites", 0) == 1 && AudioClipHolder.Instance != null
+			? AudioClipHolder.Instance.RandomAudioClip(true) : aud_NotebookCollect;
+		if (audioDevice != null) audioDevice.PlayOneShot(clip);
 		if (notebookHud != null) notebookHud.SetTrigger("speen");
-		if (audioDevice != null)
+		if (PlayerPrefs.GetInt("BaldRandom", 0) == 1 && AudioClipHolder.Instance != null)
 		{
-			if (aud_NotebookCollect != null)
-			{
-				audioDevice.PlayOneShot(aud_NotebookCollect);
-			}
-			else if (aud_ItemPickup != null)
-			{
-				audioDevice.PlayOneShot(aud_ItemPickup);
-			}
+			if (btv != null) btv.QueueRequest(false, 0, AudioClipHolder.Instance.RandomAudioClip(true));
+			if (raldi != null && raldi.isActiveAndEnabled && rtv != null)
+				rtv.QueueRequest(false, 0, AudioClipHolder.Instance.RandomAudioClip(true));
 		}
-		if (ScoreManager.Instance != null)
-		{
-			ScoreManager.Instance.AddScore(1000, "Collected Notebook");
-		}
-		if (player != null)
-		{
+		if (ScoreManager.Instance != null) ScoreManager.Instance.AddScore(500, "Collected Notebook");
+		if (player != null && player.maxStamina > player.stamina)
 			player.SetStamina(PlayerScript.StaminaChangeMode.Set, player.maxStamina);
-		}
-		if (timer != null)
+		if (timer != null && timer.war)
+			timer.AddTime(extreme && lap < 2 ? 30f : 10f);
+		if (notebooks == 1 && mode == "pizza" && extreme)
 		{
-			timer.AddTime(10f);
+			if (entrance_0 != null) entrance_0.Lower();
+			if (entrance_1 != null) entrance_1.Lower();
+			if (entrance_2 != null) entrance_2.Lower();
+			if (entrance_3 != null) entrance_3.Lower();
 		}
-		if (mode == "pizza")
+		if (notebooks > 1 && mode == "pizza" && extreme && timer != null && !timer.war)
 		{
-			if (timer != null) timer.StartWarTimer(true);
+			timer.StartWarTimer(true);
+			ActivateSpoopMode();
 		}
-		if (!spoopMode)
+		if (quarter != null && quarter.activeSelf != (mode != "reflex" && mode != "pacman"))
+			quarter.SetActive(false);
+		if (!spoopMode && PlayerPrefs.GetInt("YCTP", 0) != 1) ActivateSpoopMode();
+		if (mode == "pizza" && spoopMode) GetAngry(-1f);
+		if (notebooks > 2 && PlayerPrefs.GetInt("YCTP", 0) != 1 && mode != "pizza")
 		{
-			if (notebooks == 1)
-			{
-				if (quarter != null) quarter.SetActive(true);
-			}
-			if (mode == "story" || mode == "reflex" || mode == "pacman" || mode == "oppo" || mode == "bsoda")
-			{
-				ActivateSpoopMode();
-			}
+			if (mode == "bsoda") GetAngry(extreme ? 99f : 49f);
+			else GetAngry(mode != "endless" ? 1f : -1f);
 		}
-		if (mode == "pizza")
+		if (notebooks == 1)
 		{
-			GetAngry(-1f);
-		}
-		else if (mode != "endless")
-		{
-			GetAngry(notebooks >= 7 ? 49f : 0.5f);
-		}
-		else
-		{
-			GetAngry(0.5f);
-		}
-		if (mode == "story" && notebooks >= 7)
-		{
-			ActivateFinaleMode();
+			bool shouldQuarter = mode != "bsoda" && mode != "reflex" && mode != "pacman" && mode != "oppo" && PlayerPrefs.GetInt("MathMachines", 0) != 1;
+			if (spoopMode == shouldQuarter) QuarterShit();
 		}
 		if (mode == "oppo")
 		{
-			SpawnOppo();
+			if (notebooks == 1) { if (oppo != null) oppo.gameObject.SetActive(true); }
+			else SpawnOppo();
 		}
-		if (PlayerPrefs.GetInt("ConstantHigh", 0) == 1 && raldi != null && raldi.isActiveAndEnabled)
+		if (mode == "oppo" && extreme) SpawnOppo();
+		if (notebooks == 7)
 		{
-			raldi.Crack(true);
+			OppoScript[] opps = Object.FindObjectsOfType<OppoScript>();
+			for (int i = 0; i < opps.Length; i++)
+				if (opps[i] != null && opps[i].musicSource != null) opps[i].musicSource.gameObject.SetActive(false);
 		}
+		if (notebooks > 2 && PlayerPrefs.GetInt("ConstantHigh", 0) == 1 && raldi != null && raldi.isActiveAndEnabled)
+			raldi.Crack(true);
 	}
 
 	public void SpawnOppo()
@@ -1271,39 +1280,55 @@ public class GameControllerScript : MonoBehaviour
 
 	public void ActivateSpoopMode()
 	{
-		if (spoopMode)
-		{
-			return;
-		}
+		spoopNotebooks = notebooks;
 		spoopMode = true;
 		if (entrance_0 != null) entrance_0.Lower();
 		if (entrance_1 != null) entrance_1.Lower();
 		if (entrance_2 != null) entrance_2.Lower();
 		if (entrance_3 != null) entrance_3.Lower();
-		if (baldiTutor != null) baldiTutor.SetActive(false);
-		if (baldi != null) baldi.SetActive(true);
-		if (principal != null) principal.SetActive(true);
-		if (crafters != null) crafters.SetActive(true);
-		if (playtime != null) playtime.SetActive(true);
-		if (gottaSweep != null) gottaSweep.SetActive(true);
-		if (bully != null) bully.SetActive(true);
-		if (firstPrize != null) firstPrize.SetActive(true);
-		if (aud_Hang != null && audioDevice != null)
+		if (mode != "reflex" && mode != "pacman" && mode != "oppo")
 		{
-			audioDevice.PlayOneShot(aud_Hang);
+			if (baldiTutor != null) baldiTutor.SetActive(false);
+			if (npcEnablerStart != null) npcEnablerStart.SetActive(false);
+			if (npcEnabler != null) npcEnabler.SetActive(true);
 		}
-		if (learnMusic != null) learnMusic.Stop();
+		if (aud_Hang != null && audioDevice != null) audioDevice.PlayOneShot(aud_Hang);
 		if (schoolMusic != null) schoolMusic.Stop();
-		if (otherMusic != null)
+		if (extreme && mode == "deaf")
 		{
-			otherMusic.clip = (mode == "oppo" ? aud_OppoEscape : aud_Escape);
-			otherMusic.loop = true;
-			otherMusic.Play();
+			GameObject[] npcs = GameObject.FindGameObjectsWithTag("NPC");
+			for (int i = 0; i < npcs.Length; i++)
+			{
+				if (npcs[i] == null) continue;
+				foreach (Transform child in npcs[i].transform)
+				{
+					if (child != null && child.GetComponent<AudioSource>() != null)
+						child.gameObject.SetActive(false);
+				}
+			}
 		}
-		if (randomEvents != null && PlayerPrefs.GetInt("RandomEvents", 0) == 1)
+		if (playerTransform != null) Hear(playerTransform.position, 0f);
+		if (PlayerPrefs.GetInt("RandomEvents", 0) == 1 && randomEvents != null)
+			randomEvents.gameObject.SetActive(true);
+		if (PlayerPrefs.GetInt("TeleportationMayhem", 0) == 1 && sg != null && itemTextures != null && itemTextures.Length > 28)
+			sg.ActivateNewGauge(ConvertTextureToSprite(itemTextures[28]), teleportTimer);
+		if (mode == "bsoda")
 		{
-			randomEvents.enabled = true;
+			if (beatlol != null) beatlol.enabled = true;
+			if (aal != null)
+			{
+				aal.enabled = true;
+				aal.minColor = Color.white;
+				aal.maxColor = Color.red;
+			}
+			if (otherMusic != null)
+			{
+				otherMusic.clip = aud_SchoolOfTerror;
+				otherMusic.loop = true;
+				otherMusic.Play();
+			}
 		}
+		GetAngry(extreme ? 99f : 49f);
 	}
 
 	private void ActivateFinaleMode()
@@ -1334,89 +1359,106 @@ public class GameControllerScript : MonoBehaviour
 
 	public void GetAngry(float value)
 	{
-		if (!spoopMode)
+		if (!spoopMode) ActivateSpoopMode();
+		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled) baldiScrpt.GetAngry(value);
+		if (raldi != null && raldi.isActiveAndEnabled) raldi.GetAngry(value);
+		if (dave != null && dave.isActiveAndEnabled)
 		{
-			ActivateSpoopMode();
+			dave.normSpeed += daveAngerIncrement * value;
+			dave.fastSpeed += daveAngerIncrement * value;
+			NavMeshAgent daveAgent = dave.GetComponent<NavMeshAgent>();
+			if (daveAgent != null) daveAgent.acceleration += accelerationMod * value;
+			dave.turnSpeed += value * 10f;
 		}
-		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled)
+		if (mark != null && mark.isActiveAndEnabled) mark.GetAngry(value);
+		if (extreme) value *= 2f;
+		if (pacman != null && pacman.isActiveAndEnabled)
 		{
-			baldiScrpt.GetAngry(value);
-		}
-		if (raldi != null && raldi.isActiveAndEnabled)
-		{
-			raldi.GetAngry(value);
-		}
-		if (mark != null && mark.isActiveAndEnabled)
-		{
-			mark.GetAngry(value);
+			NMASpeed nma = pacman.GetComponent<NMASpeed>();
+			if (nma != null) nma.baseSpeed += value;
 		}
 	}
 
 	public void GetTempAngry(float value)
 	{
-		if (!spoopMode)
+		if (!spoopMode) ActivateSpoopMode();
+		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled) baldiScrpt.GetTempAngry(value);
+		if (raldi != null && raldi.isActiveAndEnabled) raldi.GetTempAngry(value);
+		if (mark != null && mark.isActiveAndEnabled) mark.GetTempAngry(value);
+		if (dave != null && dave.isActiveAndEnabled)
 		{
-			ActivateSpoopMode();
-		}
-		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled)
-		{
-			baldiScrpt.GetTempAngry(value);
-		}
-		if (raldi != null && raldi.isActiveAndEnabled)
-		{
-			raldi.GetTempAngry(value);
-		}
-		if (mark != null && mark.isActiveAndEnabled)
-		{
-			mark.GetTempAngry(value);
+			dave.normSpeedTemp += daveAngerIncrement * value;
+			dave.fastSpeedTemp += daveAngerIncrement * value;
+			dave.accelerationTemp += accelerationMod * value;
+			dave.turnSpeedTemp += value * 10f;
 		}
 	}
 
 	public void Hear(Vector3 soundLocation, float priority)
 	{
-		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled)
+		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled) baldiScrpt.Hear(soundLocation, priority);
+		if (raldi != null && raldi.isActiveAndEnabled) raldi.Hear(soundLocation, priority);
+		if (drReflex != null && drReflex.isActiveAndEnabled)
 		{
-			baldiScrpt.Hear(soundLocation, priority);
+			if (!drReflex.antiHearing && (drReflex.gc == null || drReflex.gc.notebooks > 1))
+			{
+				bool noSquee = false;
+				Collider[] hits = Physics.OverlapSphere(soundLocation, 1f, ~0);
+				for (int i = 0; i < hits.Length; i++)
+				{
+					if (hits[i] != null && hits[i].gameObject.CompareTag("NoSqueeArea")) { noSquee = true; break; }
+				}
+				if (!noSquee)
+				{
+					if (priority < drReflex.currentPriority)
+					{
+						if (drReflex.Baldicator != null) drReflex.Baldicator.Play("Baldicator_Think", 0, 0f);
+					}
+					else
+					{
+						drReflex.currentPriority = priority;
+						if (drReflex.Baldicator != null)
+						{
+							if (drReflex.chasing) drReflex.Baldicator.Play("Baldicator_Think", 0, 0f);
+							else
+							{
+								drReflex.Baldicator.Play("Baldicator_Look", 0, 0f);
+								drReflex.goingToSound = false;
+							}
+						}
+						drReflex.locationOfSound = soundLocation;
+					}
+				}
+			}
 		}
-		if (raldi != null && raldi.isActiveAndEnabled)
+		if (phonty != null && phonty.isActiveAndEnabled) phonty.Hear(soundLocation, priority);
+		if (pacman != null && pacman.isActiveAndEnabled) pacman.Hear(soundLocation, priority);
+		OppoScript[] opps = Object.FindObjectsOfType<OppoScript>();
+		for (int i = 0; i < opps.Length; i++)
 		{
-			raldi.Hear(soundLocation, priority);
+			if (opps[i] != null) opps[i].Hear(soundLocation, priority);
 		}
-		if (baldi != null && baldi.activeInHierarchy && baldi.CompareTag("NPC"))
-		{
-			// Baldi already notified directly
-		}
-		if (playtimeScript != null && playtimeScript.isActiveAndEnabled)
-		{
-			// Playtime reacts through its own trigger logic
-		}
-		if (oppo != null && oppo.isActiveAndEnabled)
-		{
-			oppo.Hear(soundLocation, priority);
-		}
-		if (mrBeast != null && mrBeast.isActiveAndEnabled)
-		{
-			mrBeast.Hear(soundLocation);
-		}
+		if (mrBeast != null && mrBeast.isActiveAndEnabled && mrBeast.angry) mrBeast.Hear(soundLocation);
 	}
 
 	public void ActivateAntiHearing(float t)
 	{
-		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled)
+		if (baldiScrpt != null && baldiScrpt.isActiveAndEnabled) baldiScrpt.ActivateAntiHearing(t);
+		if (drReflex != null && drReflex.isActiveAndEnabled)
 		{
-			baldiScrpt.ActivateAntiHearing(t);
+			drReflex.locationOfSound = Vector3.zero;
+			drReflex.Wander();
+			drReflex.antiHearingTime = t;
+			drReflex.antiHearing = true;
 		}
-		if (raldi != null && raldi.isActiveAndEnabled)
-		{
-			raldi.ActivateAntiHearing(t);
-		}
+		if (pacman != null && pacman.isActiveAndEnabled) pacman.ActivateAntiHearing(t);
+		if (phonty != null && phonty.isActiveAndEnabled) phonty.ActivateAntiHearing(t);
+		if (raldi != null && raldi.isActiveAndEnabled) raldi.ActivateAntiHearing(t);
 		if (oppo != null && oppo.isActiveAndEnabled)
 		{
-			oppo.ActivateAntiHearing(t);
-		}
-		if (phonty != null && phonty.isActiveAndEnabled)
-		{
-			phonty.ActivateAntiHearing(t);
+			OppoScript[] opps = Object.FindObjectsOfType<OppoScript>();
+			for (int i = 0; i < opps.Length; i++)
+				if (opps[i] != null) opps[i].ActivateAntiHearing(t);
 		}
 	}
 
@@ -1477,18 +1519,11 @@ public class GameControllerScript : MonoBehaviour
 		if (itemSlotBgs != null)
 		{
 			for (int i = 0; i < itemSlotBgs.Length; i++)
-			{
-				if (itemSlotBgs[i] != null)
-				{
-					itemSlotBgs[i].color = (i == itemSelected) ? Color.red : Color.white;
-				}
-			}
+				if (itemSlotBgs[i] != null) itemSlotBgs[i].color = (i == itemSelected) ? Color.red : Color.white;
 		}
 		UpdateItemName();
-		if (dave != null && item != null && itemSelected >= 0 && itemSelected < item.Length && item[itemSelected] == 25)
-		{
-			// Dave reacts to his favorite pizza being selected
-		}
+		if (item != null && itemSelected >= 0 && itemSelected < item.Length && item[itemSelected] == 25 && dave != null && audioDevice != null)
+			audioDevice.PlayOneShot(dave.aud_PIZZA);
 	}
 
 	private Texture GetItemTextureSafe(int id)
@@ -1505,40 +1540,48 @@ public class GameControllerScript : MonoBehaviour
 	public void CollectItem(int item_ID, bool skipItemSound = false)
 	{
 		if (!skipItemSound && audioDevice != null && aud_ItemPickup != null)
-		{
 			audioDevice.PlayOneShot(aud_ItemPickup);
-		}
 		if (cs != null && cs.isActiveAndEnabled && item_ID == 5)
 		{
-			cs.AddCurrency(1.0);
+			cs.quarters += 1.0;
+			if (cs.textMesh != null) cs.textMesh.text = cs.quarters.ToString();
 			return;
 		}
-		if (item == null)
-		{
-			return;
-		}
-		bool took = false;
+		int empty = -1;
 		for (int i = 0; i < item.Length; i++)
 		{
-			if (item[i] == 0)
-			{
-				item[i] = item_ID;
-				if (itemSlot != null && i < itemSlot.Length && itemSlot[i] != null)
-				{
-					itemSlot[i].texture = GetItemTextureSafe(item_ID);
-				}
-				took = true;
-				break;
-			}
+			if (item[i] == 0) { empty = i; break; }
 		}
-		if (!took)
+		int current = item[itemSelected];
+		int animIndex;
+		if (current != 0)
 		{
-			item[itemSelected] = item_ID;
-			if (itemSlot != null && itemSelected < itemSlot.Length && itemSlot[itemSelected] != null)
+			if (empty != -1)
 			{
-				itemSlot[itemSelected].texture = GetItemTextureSafe(item_ID);
+				if (itemSlotPrevious != null && itemSlotPrevious[empty] != null) itemSlotPrevious[empty].texture = itemTextures[item[empty]];
+				item[empty] = item_ID;
+				if (itemSlot != null && itemSlot[empty] != null) itemSlot[empty].texture = itemTextures[item_ID];
+				animIndex = empty;
+			}
+			else
+			{
+				if (itemSlotPrevious != null && itemSlotPrevious[itemSelected] != null) itemSlotPrevious[itemSelected].texture = itemTextures[current];
+				item[itemSelected] = item_ID;
+				if (itemSlot != null && itemSlot[itemSelected] != null) itemSlot[itemSelected].texture = itemTextures[item_ID];
+				animIndex = itemSelected;
 			}
 		}
+		else
+		{
+			if (itemSlotPrevious != null && itemSlotPrevious[itemSelected] != null) itemSlotPrevious[itemSelected].texture = itemTextures[0];
+			item[itemSelected] = item_ID;
+			if (itemSlot != null && itemSlot[itemSelected] != null) itemSlot[itemSelected].texture = itemTextures[item_ID];
+			animIndex = itemSelected;
+		}
+		if (itemSlide != null && animIndex < itemSlide.Length && itemSlide[animIndex] != null)
+			itemSlide[animIndex].SetTrigger("item" + animIndex);
+		if (itemSlideBack != null && animIndex < itemSlideBack.Length && itemSlideBack[animIndex] != null)
+			itemSlideBack[animIndex].SetTrigger("item" + animIndex + "reverse");
 		UpdateItemName();
 	}
 
@@ -1844,86 +1887,44 @@ public class GameControllerScript : MonoBehaviour
 
 	public void ResetItem()
 	{
-		if (PlayerPrefs.GetInt("InfiniteItems", 0) == 1)
+		if (PlayerPrefs.GetInt("InfiniteItems", 0) != 1)
 		{
-			UpdateItemName();
-			return;
-		}
-		if (item != null && itemSelected >= 0 && itemSelected < item.Length)
-		{
+			if (itemSlotPrevious != null && itemSlotPrevious[itemSelected] != null) itemSlotPrevious[itemSelected].texture = itemTextures[item[itemSelected]];
 			item[itemSelected] = 0;
-			if (itemSlot != null && itemSelected < itemSlot.Length && itemSlot[itemSelected] != null)
-			{
-				itemSlot[itemSelected].texture = GetItemTextureSafe(0);
-			}
-			if (itemSlotPrevious != null && itemSelected < itemSlotPrevious.Length && itemSlotPrevious[itemSelected] != null)
-			{
-				itemSlotPrevious[itemSelected].texture = GetItemTextureSafe(0);
-			}
+			if (itemSlot != null && itemSlot[itemSelected] != null) itemSlot[itemSelected].texture = itemTextures[0];
+			if (itemSlide != null && itemSlide[itemSelected] != null) itemSlide[itemSelected].SetTrigger("item" + itemSelected);
+			if (itemSlideBack != null && itemSlideBack[itemSelected] != null) itemSlideBack[itemSelected].SetTrigger("item" + itemSelected + "reverse");
+			UpdateItemName();
 		}
-		UpdateItemName();
-		if (ScoreManager.Instance != null)
-		{
-			ScoreManager.Instance.AddScore(100, "Used Item");
-		}
+		if (ScoreManager.Instance != null) ScoreManager.Instance.AddScore(100, "Used Item");
 	}
 
 	public void SwapItem(int from, int to)
 	{
-		if (item == null || from < 0 || from >= item.Length || to < 0 || to >= item.Length)
-		{
-			return;
-		}
-		int tmp = item[from];
-		item[from] = item[to];
-		item[to] = tmp;
-		if (itemSlot != null && from < itemSlot.Length && to < itemSlot.Length)
-		{
-			if (itemSlot[from] != null) itemSlot[from].texture = GetItemTextureSafe(item[from]);
-			if (itemSlot[to] != null) itemSlot[to].texture = GetItemTextureSafe(item[to]);
-		}
+		if (itemSlotPrevious != null && itemSlotPrevious[itemSelected] != null) itemSlotPrevious[itemSelected].texture = itemTextures[item[from]];
+		item[itemSelected] = to;
+		if (itemSlot != null && itemSlot[itemSelected] != null) itemSlot[itemSelected].texture = itemTextures[to];
+		if (itemSlide != null && itemSlide[itemSelected] != null) itemSlide[itemSelected].SetTrigger("item" + itemSelected);
+		if (itemSlideBack != null && itemSlideBack[itemSelected] != null) itemSlideBack[itemSelected].SetTrigger("item" + itemSelected + "reverse");
 		UpdateItemName();
+		if (ScoreManager.Instance != null) ScoreManager.Instance.AddScore(100, "Used Item");
 	}
 
 	public void LoseItem(int id, bool getItemManual = false)
 	{
-		if (PlayerPrefs.GetInt("InfiniteItems", 0) == 1)
-		{
-			return;
-		}
-		if (item != null && id >= 0 && id < item.Length)
-		{
-			item[id] = 0;
-			if (itemSlot != null && id < itemSlot.Length && itemSlot[id] != null)
-			{
-				itemSlot[id].texture = GetItemTextureSafe(0);
-			}
-			if (itemSlotPrevious != null && id < itemSlotPrevious.Length && itemSlotPrevious[id] != null)
-			{
-				itemSlotPrevious[id].texture = GetItemTextureSafe(0);
-			}
-			UpdateItemName();
-		}
+		if (PlayerPrefs.GetInt("InfiniteItems", 0) == 1) return;
+		if (itemSlotPrevious != null && itemSlotPrevious[id] != null) itemSlotPrevious[id].texture = itemTextures[item[id]];
+		item[id] = 0;
+		if (itemSlot != null && itemSlot[id] != null) itemSlot[id].texture = itemTextures[0];
+		if (itemSlideBack != null && itemSlideBack[id] != null) itemSlideBack[id].SetTrigger("item" + id + "reverse");
+		UpdateItemName();
 	}
 
 	private void UpdateItemName()
 	{
-		if (itemText == null || item == null || itemNames == null)
-		{
-			return;
-		}
-		if (itemSelected < 0 || itemSelected >= item.Length)
-		{
-			itemText.text = "If you see this, you've encountered an error.";
-			return;
-		}
-		int id = item[itemSelected];
-		if (id < 0 || id >= itemNames.Length)
-		{
-			itemText.text = "If you see this, you've encountered an error.";
-			return;
-		}
-		itemText.text = itemNames[id];
+		string text = itemNames[item[itemSelected]];
+		if (text == null) text = "If you see this, you've encountered an error.";
+		itemText.text = text;
 	}
 
 	public void ExitReached()
@@ -2143,10 +2144,32 @@ public class GameControllerScript : MonoBehaviour
 
 	public void QuarterShit()
 	{
-		// Quarter spawns for the endless/quarter mode
-		if (mrBeast != null && mrBeast.isActiveAndEnabled)
+		if ((hb == null || !hb.isActiveAndEnabled) && (hr == null || !hr.isActiveAndEnabled)) return;
+		if (quarter != null) quarter.SetActive(true);
+		if (hb != null && hb.isActiveAndEnabled)
 		{
-			mrBeast.SpawnQuarter();
+			if (hb.audioDevice != null) hb.audioDevice.Stop();
+			if (hb.queue != null) hb.queue.ClearAudioQueue();
+			hb.DoQuarterLecture();
+		}
+		if (hr != null && hr.isActiveAndEnabled)
+		{
+			if (hr.audioDevice != null) hr.audioDevice.Stop();
+			if (sm != null) sm.RemoveSubtitle("Ah-rah, dee Soo-guh-goo-gee-goo-gee Goo-guh fli-goo gee-goo Guh fli-goo, ga-goo-buh-dee Ooh, guh-goo-bee Ooh-guh-guh-bee-guh-guh-bee Fli-goo gee-goo A-fliguh woo-wa mama Lucifer!");
+			if (hr.caption != null) hr.caption.SetActive(false);
+			if (schoolMusic != null) schoolMusic.UnPause();
+		}
+		if (hd != null && hd.isActiveAndEnabled)
+		{
+			if (hd.audioDevice != null) hd.audioDevice.Stop();
+			if (hd.queue != null) hd.queue.ClearAudioQueue();
+			hd.DoQuarterLecture();
+		}
+		if (hm != null && hm.isActiveAndEnabled)
+		{
+			if (hm.audioDevice != null) hm.audioDevice.Stop();
+			if (hm.queue != null) hm.queue.ClearAudioQueue();
+			hm.IsGoingToDoSomethingImportant();
 		}
 	}
 }

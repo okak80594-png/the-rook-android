@@ -114,7 +114,7 @@ public class DrReflexScript : MonoBehaviour
 		}
 	}
 
-	private void Wander()
+	public void Wander()
 	{
 		chasing = false;
 		if (wanderer != null && wanderTarget != null)
