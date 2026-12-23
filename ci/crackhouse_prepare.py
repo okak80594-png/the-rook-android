@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.abspath(sys.argv[1])
@@ -220,6 +221,80 @@ for d in sorted(os.listdir(SCRIPTS)):
                 unmapped_pkg_stubs.append((old, d, ns, stem))
 log('package stub scripts mapped=%d unmapped=%d' % (len(guid_map), len(unmapped_pkg_stubs)))
 
+# ---------------------------------------- official TMP Essential Resources
+TMP_PKG = os.path.join(PKG, 'com.unity.textmeshpro')
+TMP_ESSENTIAL_DIR = os.path.join(ASSETS, 'TextMesh Pro')
+TMP_UP = os.path.join(TMP_PKG, 'Package Resources', 'TMP Essential Resources.unitypackage')
+official_shaders = {}
+if os.path.isfile(TMP_UP):
+    tmp_files = 0
+    with tarfile.open(TMP_UP, 'r:gz') as tf:
+        entries = {}
+        for m in tf.getmembers():
+            if not m.isfile() or '/' not in m.name:
+                continue
+            g, n = m.name.split('/', 1)
+            if n in ('pathname', 'asset', 'asset.meta'):
+                entries.setdefault(g, {})[n] = m
+        for g, files in entries.items():
+            if 'pathname' not in files or 'asset.meta' not in files:
+                continue
+            pn = tf.extractfile(files['pathname']).read().decode('utf-8').strip()
+            if not pn.startswith('Assets/TextMesh Pro/') or '..' in pn:
+                continue
+            if pn.startswith('Assets/TextMesh Pro/Documentation'):
+                continue
+            meta = tf.extractfile(files['asset.meta']).read()
+            dst = os.path.join(PROJ, pn)
+            if 'asset' in files:
+                data = tf.extractfile(files['asset']).read()
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with open(dst, 'wb') as f:
+                    f.write(data)
+                with open(dst + '.meta', 'wb') as f:
+                    f.write(meta)
+                tmp_files += 1
+            else:
+                os.makedirs(dst, exist_ok=True)
+                with open(dst + '.meta', 'wb') as f:
+                    f.write(meta)
+    log('extracted official TMP Essential Resources files:', tmp_files)
+else:
+    log('WARNING TMP Essential Resources unitypackage missing:', TMP_UP)
+
+shaders_dir = os.path.join(TMP_ESSENTIAL_DIR, 'Shaders')
+if os.path.isdir(shaders_dir):
+    for f in sorted(os.listdir(shaders_dir)):
+        if not f.endswith('.shader'):
+            continue
+        p = os.path.join(shaders_dir, f)
+        g = read_guid(p + '.meta')
+        m = re.search(r'Shader\s+"([^"]+)"', read_text(p))
+        if g and m:
+            official_shaders[m.group(1)] = g
+log('official TMP shaders:', len(official_shaders))
+
+# drop broken/duplicate exported TMP Settings so official package copy is the only one
+for fname in ('TMP Settings.asset', 'TMP Settings_0.asset'):
+    fp = os.path.join(ASSETS, 'Resources', fname)
+    rm_path(fp)
+    rm_path(fp + '.meta')
+
+# map every exported TMP font asset GUID (broken atlases / 0 chars) to official LiberationSans SDF
+OFFICIAL_TMP_FONT = '8f586378b4e144a9851e7b34d9b748ee'
+font_dir = os.path.join(ASSETS, 'Resources', 'fonts & materials')
+font_map_count = 0
+removed_fonts = 0
+for p in list(iter_files(font_dir, {'.asset'})):
+    old = read_guid(p + '.meta')
+    if old and old != OFFICIAL_TMP_FONT:
+        guid_map[old] = OFFICIAL_TMP_FONT
+        font_map_count += 1
+    rm_path(p)
+    rm_path(p + '.meta')
+    removed_fonts += 1
+log('font asset GUIDs remapped to official LiberationSans SDF: %d (removed broken exported font assets: %d)' % (font_map_count, removed_fonts))
+
 # --------------------------------------------------------------- shaders
 real_shaders = {}
 for name, info in pkg_meta.items():
@@ -286,8 +361,10 @@ def make_fallback_shader(name):
 TMP_DIR = os.path.join(ASSETS, 'Resources', 'shaders')
 shader_mapped_delete = []
 shader_fallback = []
+TMP_ESSENTIAL_PREFIX = os.path.abspath(TMP_ESSENTIAL_DIR) + os.sep
 for p in iter_files(ASSETS, {'.shader'}):
-    if os.path.abspath(p).startswith(os.path.abspath(TMP_DIR) + os.sep):
+    ap = os.path.abspath(p)
+    if ap.startswith(os.path.abspath(TMP_DIR) + os.sep) or ap.startswith(TMP_ESSENTIAL_PREFIX):
         continue
     f = os.path.basename(p)
     if f in CUSTOM_SHADERS:
@@ -297,7 +374,10 @@ for p in iter_files(ASSETS, {'.shader'}):
     if not old:
         continue
     name = shader_name_of(p)
-    if name and name in real_shaders:
+    if name and name in official_shaders:
+        guid_map[old] = official_shaders[name]
+        shader_mapped_delete.append((p, name))
+    elif name and name in real_shaders:
         guid_map[old] = real_shaders[name]
         shader_mapped_delete.append((p, name))
     else:
@@ -417,6 +497,39 @@ for p in iter_files(ASSETS, TEXT_EXTS):
             changed_files += 1
             changed_refs += cnt[0]
 log('rewrote guids in %d files, %d refs' % (changed_files, changed_refs))
+
+# ------------------------------- CanvasScaler: fit vertically (match height)
+scaler_re = re.compile(
+    r'(  m_UiScaleMode: 1\r?\n  m_ReferencePixelsPerUnit: [^\r\n]*\r?\n  m_ScaleFactor: [^\r\n]*\r?\n'
+    r'  m_ReferenceResolution: \{[^\r\n]*\}\r?\n  m_ScreenMatchMode: 0\r?\n  m_MatchWidthOrHeight: )([^\r\n]+)')
+scaler_files = 0
+scaler_changes = 0
+for p in iter_files(ASSETS, {'.unity', '.prefab'}):
+    s = read_text(p)
+    if not s or 'm_MatchWidthOrHeight' not in s:
+        continue
+    ns, cnt = scaler_re.subn(lambda m: m.group(1) + '1', s)
+    if cnt:
+        write_text(p, ns)
+        scaler_files += 1
+        scaler_changes += cnt
+log('CanvasScaler match-height patched: %d scalers in %d files' % (scaler_changes, scaler_files))
+
+# Remove dangling UnityEvent persistent calls with no target (OnColorChanged on
+# the NewFile Play button) so the following SaveAndMenu call always runs.
+null_call_re = re.compile(
+    r'(?m)^      - m_Target: \{fileID: 0\}\r?\n        m_MethodName: OnColorChanged\r?\n'
+    r'(?:        [^\r\n]*\r?\n|          [^\r\n]*\r?\n)*?        m_CallState: [^\r\n]+\r?\n')
+null_calls_removed = 0
+for p in iter_files(ASSETS, {'.unity', '.prefab'}):
+    s = read_text(p)
+    if not s or 'OnColorChanged' not in s:
+        continue
+    ns, cnt = null_call_re.subn('', s)
+    if cnt:
+        write_text(p, ns)
+        null_calls_removed += cnt
+log('dangling OnColorChanged persistent calls removed:', null_calls_removed)
 
 unmapped_used = [(d, ns, stem) for old, d, ns, stem in unmapped_pkg_stubs if old in script_ref_used]
 if unmapped_used:

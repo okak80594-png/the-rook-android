@@ -93,6 +93,7 @@ public static class CrackHouseMobilePatch
 		Object.DontDestroyOnLoad(go);
 		runner = go.AddComponent<CrackHouseMobileRuntimeRunner>();
 		go.AddComponent<CrackHouseMobileControls>();
+		go.AddComponent<CrackHouseDiagnostics>();
 	}
 
 	private static void Apply()
