@@ -364,6 +364,33 @@ for p in iter_files(asm_cs, {'.cs'}):
         input_files += 1
 log('legacy Input rewrites: %d in %d files' % (input_rewrites, input_files))
 
+# ----------------------------- decompiler artifact cleanup (C# compile fixes)
+attr_re = re.compile(
+    r'\[(?:return:\s*)?(?:System\.Runtime\.CompilerServices\.Nullable(?:Context)?|'
+    r'(?:System\.Diagnostics\.CodeAnalysis\.)?(?:MaybeNull|NotNull|AllowNull|DisallowNull|'
+    r'MaybeNullWhen|NotNullWhen|MemberNotNull|MemberNotNullWhen|NotNullIfNotNull))'
+    r'(?:\([^]]*\))?\]\s*')
+ref_re = re.compile(r'ref readonly ([A-Za-z_][\w.<>,\[\]\s]*?) (\w+) = ref ([^;]+);')
+artifact_files = 0
+artifact_changes = 0
+for p in iter_files(SCRIPTS, {'.cs'}):
+    # skip real embedded packages? (packages live in Packages/, not Assets/Scripts)
+    s = read_text(p)
+    if not s:
+        continue
+    orig = s
+    s, n1 = attr_re.subn('', s)
+    s, n2 = ref_re.subn(r'\1 \2 = \3;', s)
+    if os.path.basename(p) == 'EventParserProvider.cs':
+        s, n3 = re.subn(r'where TEvent : (BaseTextEvent|ChannelEvent)\b', r'where TEvent : \1, new()', s)
+    else:
+        n3 = 0
+    if s != orig:
+        write_text(p, s)
+        artifact_files += 1
+        artifact_changes += n1 + n2 + n3
+log('decompiler artifact cleanup: %d changes in %d files' % (artifact_changes, artifact_files))
+
 # --------------------------------- rewrite GUIDs in all YAML-ish assets
 script_ref_used = set()
 changed_files = 0
