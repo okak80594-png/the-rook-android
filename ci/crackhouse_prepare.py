@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""Prepare AssetRipper CrackHouse Modded export for Unity 2022.3 (built-in RP)."""
+import json
+import os
+import re
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJ = os.path.abspath(sys.argv[1])
+PKG = os.path.abspath(sys.argv[2])
+ASSETS = os.path.join(PROJ, 'Assets')
+SCRIPTS = os.path.join(ASSETS, 'Scripts')
+OG = os.path.join(PROJ, 'Packages')
+
+KEEP_DIRS = {
+    'Assembly-CSharp',
+    'Antlr3.Runtime',
+    'Bolt.Core.Runtime',
+    'Bolt.Flow.Runtime',
+    'Bolt.State.Runtime',
+    'Ludiq.Core.Runtime',
+    'Ludiq.Graphs.Runtime',
+    'GameJoltRuntime',
+    'GameJoltDemos',
+    'Melanchall.DryWetMidi',
+    'MiscUtil',
+    'Newtonsoft.Json',
+    'SimpleFileBrowser.Runtime',
+    'System.Runtime.CompilerServices.Unsafe',
+    'ThunkMonkey.FluidMidi.Runtime',
+    'Unity.Addressables',
+    'Unity.Localization',
+    'Unity.ResourceManager',
+    'Unity.ScriptableBuildPipeline',
+}
+
+TEXT_EXTS = {
+    '.unity', '.prefab', '.asset', '.mat', '.controller', '.playable', '.anim',
+    '.overrideController', '.mixer', '.mask', '.spriteatlas', '.guiskin',
+    '.fontsettings', '.renderTexture', '.cubemap', '.flare', '.physicMaterial',
+    '.physicsMaterial2D', '.brush', '.terrainlayer', '.preset', '.lighting',
+    '.inputactions', '.shadervariants',
+}
+
+GUID_FULL = re.compile(r'[0-9a-f]{32}')
+SCRIPT_REF = re.compile(r'm_Script:\s*\{fileID: -?\d+, guid: ([0-9a-f]{32}), type: \d+\}')
+
+CUSTOM_SHADERS = {
+    'Custom_Sprite-Lighting.shader',
+    'Custom_VertexSnappedGeneric.shader',
+    'Custom_DepthReserve.shader',
+    'Universal Render Pipeline_2D_Sprite-Lit-Default.shader',
+}
+
+REWIRED_STUBS = {
+    'InputManager.cs': 'using UnityEngine;\nnamespace Rewired { public sealed class InputManager : MonoBehaviour {} }\n',
+    'UI/ControlMapper/ControlMapper.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class ControlMapper : MonoBehaviour {} }\n',
+    'UI/ControlMapper/ButtonInfo.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class ButtonInfo : UIElementInfo {} }\n',
+    'UI/ControlMapper/CustomButton.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class CustomButton : UnityEngine.UI.Button {} }\n',
+    'UI/ControlMapper/ThemedElement.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class ThemedElement : MonoBehaviour {} }\n',
+    'UI/ControlMapper/UIGroup.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class UIGroup : MonoBehaviour {} }\n',
+    'UI/ControlMapper/CanvasScalerExt.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class CanvasScalerExt : UnityEngine.UI.CanvasScaler {} }\n',
+    'UI/ControlMapper/CanvasScalerFitter.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class CanvasScalerFitter : MonoBehaviour {} }\n',
+    'UI/ControlMapper/ScrollbarVisibilityHelper.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class ScrollbarVisibilityHelper : MonoBehaviour {} }\n',
+    'UI/ControlMapper/UIImageHelper.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class UIImageHelper : MonoBehaviour {} }\n',
+    'UI/ControlMapper/ScrollRectSelectableChild.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class ScrollRectSelectableChild : MonoBehaviour {} }\n',
+    'UI/ControlMapper/Window.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class Window : MonoBehaviour {} }\n',
+    'UI/ControlMapper/UIControlSet.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class UIControlSet : MonoBehaviour {} }\n',
+    'UI/ControlMapper/InputBehaviorWindow.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class InputBehaviorWindow : Window {} }\n',
+    'UI/ControlMapper/UISliderControl.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class UISliderControl : MonoBehaviour {} }\n',
+    'UI/ControlMapper/CustomSlider.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class CustomSlider : UnityEngine.UI.Slider {} }\n',
+    'UI/ControlMapper/InputFieldInfo.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class InputFieldInfo : UIElementInfo {} }\n',
+    'UI/ControlMapper/CalibrationWindow.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class CalibrationWindow : Window {} }\n',
+    'UI/ControlMapper/CustomToggle.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class CustomToggle : UnityEngine.UI.Toggle {} }\n',
+    'UI/ControlMapper/ToggleInfo.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class ToggleInfo : InputFieldInfo {} }\n',
+    'UI/ControlMapper/UIElementInfo.cs': 'using UnityEngine;\nnamespace Rewired.UI.ControlMapper { public class UIElementInfo : MonoBehaviour {} }\n',
+}
+
+GAMEPAD_UTIL_STUB = '''using UnityEngine;
+
+public class GamepadUtil
+{
+\tpublic static bool IsControllerConnected()
+\t{
+\t\treturn false;
+\t}
+}
+'''
+
+INPUT_RE = re.compile(
+    r'(?<![A-Za-z0-9_.])(?:UnityEngine\.)?Input\.'
+    r'(GetMouseButtonDown|GetMouseButtonUp|GetMouseButton|GetButtonDown|GetButtonUp|GetButton|'
+    r'GetAxisRaw|GetAxis|GetKeyDown|GetKeyUp|GetKey|anyKeyDown)\b')
+
+
+def log(*a):
+    print('[prep]', *a, flush=True)
+
+
+def read_text(p):
+    try:
+        with open(p, 'r', encoding='utf-8', errors='replace') as f:
+            return f.read()
+    except Exception:
+        return ''
+
+
+def write_text(p, s):
+    d = os.path.dirname(p)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(s)
+
+
+def read_guid(meta_path):
+    if not os.path.isfile(meta_path):
+        return None
+    m = re.search(r'^guid: ([0-9a-f]{32})\s*$', read_text(meta_path), re.M)
+    return m.group(1) if m else None
+
+
+def iter_files(base, exts=None):
+    for root, dirs, files in os.walk(base):
+        for f in files:
+            p = os.path.join(root, f)
+            if exts is None or os.path.splitext(f)[1].lower() in exts:
+                yield p
+
+
+def rm_path(p):
+    if os.path.isdir(p):
+        shutil.rmtree(p)
+    elif os.path.isfile(p):
+        os.remove(p)
+
+
+# ---------------------------------------------------------------- packages
+os.makedirs(OG, exist_ok=True)
+pkg_meta = {}
+for n in sorted(os.listdir(PKG)):
+    src = os.path.join(PKG, n)
+    pj_path = os.path.join(src, 'package.json')
+    if not os.path.isfile(pj_path):
+        continue
+    try:
+        pj = json.loads(read_text(pj_path))
+    except Exception as e:
+        log('bad package.json', n, repr(e))
+        continue
+    name = pj.get('name', n)
+    ver = pj.get('version', '0.0.0')
+    dst = os.path.join(OG, name)
+    rm_path(dst)
+    shutil.copytree(src, dst)
+    pkg_meta[name] = {'dir': dst, 'version': ver}
+log('embedded packages:', ', '.join(f'{n}@{pkg_meta[n]["version"]}' for n in sorted(pkg_meta)))
+
+# ------------------------------------------------------- real script types
+real_strong = {}
+real_weak = {}
+real_type_unique = {}
+for name, info in pkg_meta.items():
+    for p in iter_files(info['dir']):
+        if not p.endswith('.cs'):
+            continue
+        guid = read_guid(p + '.meta')
+        if not guid:
+            continue
+        s = read_text(p)
+        nss = re.findall(r'(?m)^\s*namespace\s+([A-Za-z_][\w.]*)', s)
+        if not nss:
+            nss = ['']
+        stem = os.path.basename(p)[:-3]
+        types = set(re.findall(r'\b(?:class|struct|interface|enum)\s+([A-Za-z_]\w*)', s))
+        types.add(stem)
+        for ns in nss:
+            real_strong.setdefault((ns, stem), guid)
+            for t in types:
+                real_weak.setdefault((ns, t), guid)
+        for t in types:
+            real_type_unique.setdefault(t, set()).add(guid)
+log('real script types: strong=%d weak=%d' % (len(real_strong), len(real_weak)))
+
+# ------------------------------------------------ stub guid -> real guid
+guid_map = {}
+stub_dirs = []
+unmapped_pkg_stubs = []
+for d in sorted(os.listdir(SCRIPTS)):
+    full = os.path.join(SCRIPTS, d)
+    if not os.path.isdir(full) or d in KEEP_DIRS:
+        continue
+    stub_dirs.append((d, full))
+    for root, dirs, files in os.walk(full):
+        for f in files:
+            if not f.endswith('.cs'):
+                continue
+            p = os.path.join(root, f)
+            old = read_guid(p + '.meta')
+            if not old:
+                continue
+            s = read_text(p)
+            m = re.search(r'(?m)^\s*namespace\s+([A-Za-z_][\w.]*)', s)
+            ns = m.group(1) if m else ''
+            stem = f[:-3]
+            new = real_strong.get((ns, stem)) or real_weak.get((ns, stem))
+            if not new and ns:
+                m2 = re.match(r'(.+)\.([^.]+)$', ns)
+                if m2:
+                    new = real_strong.get((m2.group(1), stem)) or real_weak.get((m2.group(1), stem))
+            if not new:
+                cand = real_type_unique.get(stem)
+                if cand and len(cand) == 1:
+                    new = next(iter(cand))
+            if new:
+                if new != old:
+                    guid_map[old] = new
+            else:
+                unmapped_pkg_stubs.append((old, d, ns, stem))
+log('package stub scripts mapped=%d unmapped=%d' % (len(guid_map), len(unmapped_pkg_stubs)))
+
+# --------------------------------------------------------------- shaders
+real_shaders = {}
+for name, info in pkg_meta.items():
+    for p in iter_files(info['dir'], {'.shader'}):
+        guid = read_guid(p + '.meta')
+        if not guid:
+            continue
+        m = re.search(r'Shader\s+"([^"]+)"', read_text(p))
+        if m:
+            real_shaders.setdefault(m.group(1), guid)
+log('real package shaders:', len(real_shaders))
+
+
+def shader_name_of(p):
+    m = re.search(r'Shader\s+"([^"]+)"', read_text(p))
+    return m.group(1) if m else None
+
+
+def make_fallback_shader(name):
+    return '''Shader "%s" {
+    Properties {
+        _MainTex ("Base Map", 2D) = "white" {}
+        _BaseMap ("Base Map", 2D) = "white" {}
+        _Color ("Color", Color) = (1,1,1,1)
+        _BaseColor ("Color", Color) = (1,1,1,1)
+    }
+    SubShader {
+        Tags { "Queue"="Transparent" "RenderType"="Transparent" "IgnoreProjector"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; fixed4 color : COLOR; };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; fixed4 color : COLOR; };
+            sampler2D _MainTex;
+            float4 _MainTex_ST;
+            sampler2D _BaseMap;
+            fixed4 _Color;
+            fixed4 _BaseColor;
+            v2f vert (appdata v) {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.color = v.color * _Color * _BaseColor;
+                return o;
+            }
+            fixed4 frag (v2f i) : SV_Target {
+                fixed4 c = tex2D(_MainTex, i.uv) * tex2D(_BaseMap, i.uv) * i.color;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback "Sprites/Default"
+}
+''' % name
+
+
+TMP_DIR = os.path.join(ASSETS, 'Resources', 'shaders')
+shader_mapped_delete = []
+shader_fallback = []
+for p in iter_files(ASSETS, {'.shader'}):
+    if os.path.abspath(p).startswith(os.path.abspath(TMP_DIR) + os.sep):
+        continue
+    f = os.path.basename(p)
+    if f in CUSTOM_SHADERS:
+        continue
+    mp = p + '.meta'
+    old = read_guid(mp)
+    if not old:
+        continue
+    name = shader_name_of(p)
+    if name and name in real_shaders:
+        guid_map[old] = real_shaders[name]
+        shader_mapped_delete.append((p, name))
+    else:
+        shader_fallback.append((p, name or f))
+log('exported shaders remapped=%d fallback=%d' % (len(shader_mapped_delete), len(shader_fallback)))
+
+# --------------------------------- Rewired integration -> preserved stubs
+rw_dir = os.path.join(SCRIPTS, 'Assembly-CSharp', 'Rewired')
+saved_metas = {}
+saved_dir_metas = {}
+if os.path.isdir(rw_dir):
+    for root, dirs, files in os.walk(rw_dir):
+        for f in files:
+            if not f.endswith('.cs.meta'):
+                continue
+            p = os.path.join(root, f)
+            rel = os.path.relpath(p, rw_dir).replace(os.sep, '/')
+            saved_metas[rel] = read_text(p)
+    for rel in ('UI', 'UI/ControlMapper'):
+        meta = os.path.join(rw_dir, rel) + '.meta'
+        if os.path.isfile(meta):
+            saved_dir_metas[rel] = read_text(meta)
+    parent_meta = rw_dir + '.meta'
+    if os.path.isfile(parent_meta):
+        saved_dir_metas['<root>'] = read_text(parent_meta)
+    rm_path(rw_dir)
+    log('removed decompiled Rewired integration folder')
+else:
+    log('WARNING Rewired folder missing')
+for rel, src in REWIRED_STUBS.items():
+    dst = os.path.join(rw_dir, rel)
+    write_text(dst, src)
+    meta_rel = rel + '.meta'
+    if meta_rel in saved_metas:
+        write_text(dst + '.meta', saved_metas[meta_rel])
+    else:
+        log('WARNING missing original Rewired meta', meta_rel)
+for rel, txt in saved_dir_metas.items():
+    if rel == '':
+        continue
+    if rel == '<root>':
+        write_text(rw_dir + '.meta', txt)
+    else:
+        write_text(os.path.join(rw_dir, rel) + '.meta', txt)
+log('rewired stubs written:', len(REWIRED_STUBS))
+
+# ------------------------------------------- GamepadUtil (no InputSystem)
+gp = os.path.join(SCRIPTS, 'Assembly-CSharp', 'GamepadUtil.cs')
+write_text(gp, GAMEPAD_UTIL_STUB)
+log('GamepadUtil replaced with false stub')
+
+# ------------------------------------------ legacy Input -> bridge rewrite
+input_rewrites = 0
+input_files = 0
+asm_cs = os.path.join(SCRIPTS, 'Assembly-CSharp')
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s:
+        continue
+    ns, cnt = INPUT_RE.subn(r'CrackHouseMobileInput.\1', s)
+    if cnt:
+        write_text(p, ns)
+        input_rewrites += cnt
+        input_files += 1
+log('legacy Input rewrites: %d in %d files' % (input_rewrites, input_files))
+
+# --------------------------------- rewrite GUIDs in all YAML-ish assets
+script_ref_used = set()
+changed_files = 0
+changed_refs = 0
+for p in iter_files(ASSETS, TEXT_EXTS):
+    s = read_text(p)
+    if not s:
+        continue
+    for m in SCRIPT_REF.finditer(s):
+        script_ref_used.add(m.group(1))
+    if guid_map:
+        cnt = [0]
+
+        def repl(m):
+            g = m.group(0)
+            ng = guid_map.get(g)
+            if ng and ng != g:
+                cnt[0] += 1
+                return ng
+            return g
+
+        ns = GUID_FULL.sub(repl, s)
+        if cnt[0]:
+            write_text(p, ns)
+            changed_files += 1
+            changed_refs += cnt[0]
+log('rewrote guids in %d files, %d refs' % (changed_files, changed_refs))
+
+unmapped_used = [(d, ns, stem) for old, d, ns, stem in unmapped_pkg_stubs if old in script_ref_used]
+if unmapped_used:
+    log('WARNING: referenced package stubs without real match:', len(unmapped_used))
+    for d, ns, stem in unmapped_used[:60]:
+        log('   UNMAPPED', d, ns, stem)
+else:
+    log('all referenced deleted-package stub scripts were mapped')
+
+for p, name in shader_mapped_delete:
+    rm_path(p)
+    rm_path(p + '.meta')
+for p, name in shader_fallback:
+    write_text(p, make_fallback_shader(name))
+log('shaders updated: deleted=%d fallback=%d' % (len(shader_mapped_delete), len(shader_fallback)))
+
+# copy real TMP shaders (keep export metas) from ci/shaders
+tmp_src = os.path.join(HERE, 'shaders')
+os.makedirs(TMP_DIR, exist_ok=True)
+tmp_copied = 0
+if os.path.isdir(tmp_src):
+    for f in sorted(os.listdir(tmp_src)):
+        if f.startswith('tmp_') or f.startswith('TMPro'):
+            shutil.copyfile(os.path.join(tmp_src, f), os.path.join(TMP_DIR, f))
+            tmp_copied += 1
+log('copied TMP shaders/includes:', tmp_copied)
+
+# ------------------------------------------------ delete dead stub dirs
+for d, full in stub_dirs:
+    rm_path(full)
+    rm_path(full + '.meta')
+fp = os.path.join(ASSETS, 'Plugins', 'Assembly-CSharp-firstpass')
+rm_path(fp)
+rm_path(fp + '.meta')
+log('deleted stub dirs:', len(stub_dirs), '+ firstpass')
+
+# ------------------------------------------------ kept asmdef fixes
+for d in sorted(KEEP_DIRS):
+    if d == 'Assembly-CSharp':
+        continue
+    base = os.path.join(SCRIPTS, d)
+    if not os.path.isdir(base):
+        continue
+    for root, dirs, files in os.walk(base):
+        for f in files:
+            if not f.endswith('.asmdef'):
+                continue
+            p = os.path.join(root, f)
+            try:
+                data = json.loads(read_text(p))
+            except Exception as e:
+                log('asmdef parse fail', p, repr(e))
+                continue
+            data['allowUnsafeCode'] = True
+            write_text(p, json.dumps(data, indent=2) + '\n')
+
+# ------------------------------------------------ manifest.json
+try:
+    orig = json.loads(read_text(os.path.join(OG, 'manifest.json')))
+except Exception:
+    orig = {'dependencies': {}}
+deps = {k: v for k, v in (orig.get('dependencies') or {}).items() if k.startswith('com.unity.modules.')}
+for n, info in pkg_meta.items():
+    deps[n] = info['version']
+manifest = {'dependencies': {k: deps[k] for k in sorted(deps)}}
+write_text(os.path.join(OG, 'manifest.json'), json.dumps(manifest, indent=2) + '\n')
+lock = os.path.join(OG, 'packages-lock.json')
+if os.path.isfile(lock):
+    os.remove(lock)
+log('manifest deps:', len(manifest['dependencies']), 'packages:', sorted(pkg_meta))
+
+# ------------------------------------------------ ProjectSettings patch
+ps_path = os.path.join(PROJ, 'ProjectSettings', 'ProjectSettings.asset')
+ps = read_text(ps_path)
+nps = re.sub(r'(?m)^  defaultCursor: .*$', '  defaultCursor: {fileID: 0}', ps)
+nps = re.sub(r'(?m)^  m_SplashScreenDrawMode: .*$', '  m_SplashScreenDrawMode: 1', nps)
+if nps != ps:
+    write_text(ps_path, nps)
+    log('patched ProjectSettings (cursor + splash draw mode)')
+else:
+    log('WARNING ProjectSettings post-patch matched nothing')
+
+# ------------------------------------------------ builder script
+editor_dir = os.path.join(ASSETS, 'Editor')
+os.makedirs(editor_dir, exist_ok=True)
+shutil.copyfile(os.path.join(HERE, 'CrackHouseBuild.cs'), os.path.join(editor_dir, 'CrackHouseBuild.cs'))
+log('copied CrackHouseBuild.cs -> Assets/Editor/CrackHouseBuild.cs')
+
+# ------------------------------------------------ overlay
+ov = os.path.join(HERE, 'overlay_crackhouse')
+ov_count = 0
+if os.path.isdir(ov):
+    for root, dirs, files in os.walk(ov):
+        rel = os.path.relpath(root, ov)
+        for f in files:
+            src = os.path.join(root, f)
+            dst = os.path.join(PROJ, rel, f) if rel != '.' else os.path.join(PROJ, f)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(src, dst)
+            ov_count += 1
+log('overlay files copied:', ov_count)
+
+# ------------------------------------------------ splash credit
+try:
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import raldi_splash
+    raldi_splash.patch(PROJ)
+except Exception as exc:
+    log('WARNING splash credit not patched:', repr(exc))
+
+log('=== PREPARE DONE ===')
