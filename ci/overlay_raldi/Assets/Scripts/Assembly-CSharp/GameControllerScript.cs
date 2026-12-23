@@ -781,7 +781,7 @@ public class GameControllerScript : MonoBehaviour
 	}
 	private void Update()
 	{
-		if (Input.GetButtonDown("Pause") || Input.GetKeyDown(KeyCode.Escape))
+		if (Input.GetButtonDown("Pause") || Input.GetKeyDown(KeyCode.Escape) || RaldiMobileInput.ConsumeDown("Pause"))
 		{
 			if (gamePaused)
 			{
@@ -812,7 +812,7 @@ public class GameControllerScript : MonoBehaviour
 		{
 			if (Time.timeScale != 0f)
 			{
-				if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Q))
+				if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Q) || RaldiMobileInput.ConsumeDown("UseItem"))
 				{
 					UseItem();
 				}
@@ -825,17 +825,17 @@ public class GameControllerScript : MonoBehaviour
 				{
 					IncreaseItemSelection();
 				}
-				if (Input.GetKeyDown(KeyCode.Alpha1))
+				if (RaldiMobileInput.ConsumeSlot(0) || Input.GetKeyDown(KeyCode.Alpha1))
 				{
 					itemSelected = 0;
 					UpdateItemSelection();
 				}
-				else if (Input.GetKeyDown(KeyCode.Alpha2))
+				else if (RaldiMobileInput.ConsumeSlot(1) || Input.GetKeyDown(KeyCode.Alpha2))
 				{
 					itemSelected = Mathf.Min(1, item.Length - 1);
 					UpdateItemSelection();
 				}
-				else if (Input.GetKeyDown(KeyCode.Alpha3))
+				else if (RaldiMobileInput.ConsumeSlot(2) || Input.GetKeyDown(KeyCode.Alpha3))
 				{
 					itemSelected = Mathf.Min(2, item.Length - 1);
 					UpdateItemSelection();
@@ -847,7 +847,7 @@ public class GameControllerScript : MonoBehaviour
 		}
 		else
 		{
-			if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space))
+			if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || RaldiMobileInput.PrimaryClickDown())
 			{
 				Time.timeScale = 1f;
 			}

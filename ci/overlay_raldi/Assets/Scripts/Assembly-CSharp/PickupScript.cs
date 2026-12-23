@@ -77,7 +77,7 @@ public class PickupScript : MonoBehaviour
 
 	private void Update()
 	{
-		if (!(Input.GetMouseButtonDown(0) || RaldiMobileInput.PrimaryClickDown()) || Time.timeScale == 0f)
+		if (!RaldiMobileInput.PrimaryClickDown() || Time.timeScale == 0f)
 		{
 			return;
 		}

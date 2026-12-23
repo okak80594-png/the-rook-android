@@ -66,7 +66,27 @@ public class DoorScript : MonoBehaviour
 	private void Start()
 	{
 		myAudio = GetComponent<AudioSource>();
+		if (myAudio == null)
+		{
+			myAudio = gameObject.AddComponent<AudioSource>();
+		}
 		sm = Object.FindObjectOfType<SubtitleManager>();
+		if (gc == null)
+		{
+			gc = Object.FindObjectOfType<GameControllerScript>();
+		}
+		if (player == null && gc != null)
+		{
+			player = gc.playerTransform;
+		}
+		if (player == null)
+		{
+			PlayerScript ps = Object.FindObjectOfType<PlayerScript>();
+			if (ps != null)
+			{
+				player = ps.transform;
+			}
+		}
 	}
 
 	private void Update()
@@ -112,10 +132,10 @@ public class DoorScript : MonoBehaviour
 			}
 			if ((bool)doorClose && (bool)sm)
 			{
-				sm.Add3DSubtitle("*SLAM!*", doorOpen.length, Color.blue, base.transform, myAudio);
+				sm.Add3DSubtitle("*SLAM!*", doorClose.length, Color.blue, base.transform, myAudio);
 			}
 		}
-		if (!Input.GetMouseButtonDown(0) && !Input.GetKeyDown(KeyCode.E))
+		if (!RaldiMobileInput.PrimaryClickDown() && !Input.GetKeyDown(KeyCode.E))
 		{
 			return;
 		}
@@ -123,9 +143,24 @@ public class DoorScript : MonoBehaviour
 		{
 			return;
 		}
-		Ray ray = Camera.main.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f));
+		Camera cam = Camera.main;
+		if (cam == null)
+		{
+			return;
+		}
+		Ray ray = cam.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f));
 		RaycastHit hitInfo;
-		if (!Physics.Raycast(ray, out hitInfo) || !(hitInfo.collider == trigger))
+		if (!Physics.Raycast(ray, out hitInfo) || hitInfo.collider == null)
+		{
+			return;
+		}
+		Collider hitCol = hitInfo.collider;
+		bool hitDoor = hitCol == trigger || hitCol == barrier || hitCol == invisibleBarrier || hitInfo.transform == base.transform || hitInfo.transform.IsChildOf(base.transform);
+		if (trigger != null && (hitCol == trigger || hitInfo.transform == trigger.transform))
+		{
+			hitDoor = true;
+		}
+		if (!hitDoor)
 		{
 			return;
 		}

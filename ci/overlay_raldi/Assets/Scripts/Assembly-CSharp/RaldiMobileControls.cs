@@ -30,6 +30,12 @@ public sealed class RaldiMobileControls : MonoBehaviour
 
 	private bool rigReady;
 	private bool prevInteractPressed;
+	private bool directRun;
+	private bool directInteract;
+	private bool directUse;
+	private bool directPause;
+	private bool directLook;
+	private bool prevDirectInteract;
 	private int lastSceneHandle = -999999;
 	private float nextVisibilityPoll;
 	private GameControllerScript gc;
@@ -262,6 +268,12 @@ public sealed class RaldiMobileControls : MonoBehaviour
 			lastSceneHandle = handle;
 			ReleaseTouches();
 			RaldiMobileInput.ClearAll();
+			directRun = false;
+			directInteract = false;
+			directUse = false;
+			directPause = false;
+			directLook = false;
+			prevInteractPressed = false;
 			nextVisibilityPoll = 0f;
 		}
 
@@ -435,6 +447,16 @@ public sealed class RaldiMobileControls : MonoBehaviour
 		return -1;
 	}
 
+	private static bool TouchInButton(TouchButton tb, Vector2 pos)
+	{
+		if (tb == null) return false;
+		RectTransform rt = tb.transform as RectTransform;
+		if (rt == null) return false;
+		Canvas c = tb.GetComponentInParent<Canvas>();
+		Camera cam = (c != null && c.renderMode != RenderMode.ScreenSpaceOverlay) ? c.worldCamera : null;
+		return RectTransformUtility.RectangleContainsScreenPoint(rt, pos, cam);
+	}
+
 	private void LateUpdate()
 	{
 		if (rigGo == null || !rigGo.activeSelf || panel == null || gc == null)
@@ -451,10 +473,30 @@ public sealed class RaldiMobileControls : MonoBehaviour
 		RaldiMobileInput.Move = move;
 		RaldiMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
 
-		bool run = runTb != null && runTb.Toggled();
-		RaldiMobileInput.RunToggle = run;
+		directInteract = false;
+		directUse = false;
+		directPause = false;
+		directLook = false;
+		int tc = Input.touchCount;
+		for (int i = 0; i < tc; i++)
+		{
+			Touch t = Input.GetTouch(i);
+			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
+			if (t.phase == TouchPhase.Began && TouchInButton(runTb, t.position))
+			{
+				directRun = !directRun;
+			}
+			if (TouchInButton(interactTb, t.position)) directInteract = true;
+			if (TouchInButton(useTb, t.position)) directUse = true;
+			if (TouchInButton(pauseTb, t.position)) directPause = true;
+			if (TouchInButton(lookBehindTb, t.position)) directLook = true;
+		}
 
-		bool interact = interactTb != null && interactTb.Pressed();
+		bool run = directRun || (runTb != null && runTb.Toggled());
+		RaldiMobileInput.RunToggle = run;
+		RaldiMobileInput.SetAction("Run", run);
+
+		bool interact = directInteract || (interactTb != null && interactTb.Pressed());
 		RaldiMobileInput.SetAction("Interact", interact);
 		if (interact && !prevInteractPressed)
 		{
@@ -462,8 +504,8 @@ public sealed class RaldiMobileControls : MonoBehaviour
 		}
 		prevInteractPressed = interact;
 
-		RaldiMobileInput.SetAction("LookBehind", lookBehindTb != null && lookBehindTb.Pressed());
-		RaldiMobileInput.SetAction("Pause", pauseTb != null && pauseTb.Pressed());
-		RaldiMobileInput.SetAction("UseItem", useTb != null && useTb.Pressed());
+		RaldiMobileInput.SetAction("LookBehind", directLook || (lookBehindTb != null && lookBehindTb.Pressed()));
+		RaldiMobileInput.SetAction("Pause", directPause || (pauseTb != null && pauseTb.Pressed()));
+		RaldiMobileInput.SetAction("UseItem", directUse || (useTb != null && useTb.Pressed()));
 	}
 }

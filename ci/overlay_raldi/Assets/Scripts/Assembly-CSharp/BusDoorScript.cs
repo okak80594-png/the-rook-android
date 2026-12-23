@@ -7,7 +7,7 @@ public class BusDoorScript : MonoBehaviour
 
 	private void Update()
 	{
-		if (!(Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.E)))
+		if (!(RaldiMobileInput.PrimaryClickDown() || Input.GetKeyDown(KeyCode.E)))
 		{
 			return;
 		}

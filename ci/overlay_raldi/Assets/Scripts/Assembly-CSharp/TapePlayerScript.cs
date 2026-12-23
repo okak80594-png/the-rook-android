@@ -36,7 +36,7 @@ public class TapePlayerScript : MonoBehaviour
 
 	private void Update()
 	{
-		if (!(Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.E)) || Time.timeScale == 0f)
+		if (!(RaldiMobileInput.PrimaryClickDown() || Input.GetKeyDown(KeyCode.E)) || Time.timeScale == 0f)
 		{
 			return;
 		}

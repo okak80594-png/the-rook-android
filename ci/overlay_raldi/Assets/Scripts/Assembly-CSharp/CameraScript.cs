@@ -142,7 +142,7 @@ public class CameraScript : MonoBehaviour
 				jumpHeight = 0f;
 				if (!ps.gameOver)
 				{
-					bool pressed = spaceToJump ? Input.GetKeyDown(KeyCode.Space) : Input.GetMouseButtonDown(0);
+					bool pressed = Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0) || RaldiMobileInput.PrimaryClickDown();
 					if (pressed && Time.timeScale != 0f)
 					{
 						velocity = initVelocity;
@@ -156,7 +156,7 @@ public class CameraScript : MonoBehaviour
 			jumpHeight = 0f;
 			velocity = 0f;
 		}
-		lookBehind = Input.GetButton("Look Behind") ? 180 : 0;
+		lookBehind = (Input.GetButton("Look Behind") || RaldiMobileInput.IsHeld("LookBehind")) ? 180 : 0;
 	}
 
 	private void LateUpdate()
