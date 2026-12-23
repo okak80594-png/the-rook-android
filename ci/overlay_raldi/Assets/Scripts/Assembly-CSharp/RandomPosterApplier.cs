@@ -11,35 +11,68 @@ public class RandomPosterApplier : MonoBehaviour
 	private void Start()
 	{
 		postersFolderPath = Path.Combine(Application.streamingAssetsPath, "Posters");
+		allTextures = null;
+		string[] posterFiles = new string[0];
+		bool extra = PlayerPrefs.GetInt("ExtraRandomPosters", 0) == 1;
+		if (extra)
+		{
+			allTextures = Resources.FindObjectsOfTypeAll<Texture2D>();
+		}
+		else if (Directory.Exists(postersFolderPath))
+		{
+			try
+			{
+				posterFiles = Directory.GetFiles(postersFolderPath, "*.png");
+			}
+			catch (System.Exception)
+			{
+				posterFiles = new string[0];
+			}
+		}
+		if ((allTextures == null || allTextures.Length == 0) && posterFiles.Length == 0)
+		{
+			return;
+		}
 		GameObject[] array = FindObjectsOfType<GameObject>();
 		List<GameObject> list = new List<GameObject>();
 		for (int i = 0; i < array.Length; i++)
 		{
-			if (array[i] != null && array[i].GetComponent<Renderer>() != null)
+			GameObject obj = array[i];
+			if (obj == null || string.IsNullOrEmpty(obj.name) || !obj.name.Contains("Wall"))
 			{
-				list.Add(array[i]);
+				continue;
+			}
+			Renderer renderer = obj.GetComponent<Renderer>();
+			if (renderer != null)
+			{
+				Material[] mats = renderer.materials;
+				if (mats != null && mats.Length == 1)
+				{
+					list.Add(obj);
+				}
 			}
 		}
-		string[] array2 = new string[0];
-		if (PlayerPrefs.GetInt("ExtraRandomPosters", 0) == 1 && Directory.Exists(postersFolderPath))
+		for (int i = 0; i < list.Count; i++)
 		{
-			array2 = Directory.GetFiles(postersFolderPath, "*.png");
+			int j = Random.Range(i, list.Count);
+			GameObject tmp = list[i];
+			list[i] = list[j];
+			list[j] = tmp;
 		}
-		if (array2.Length == 0)
+		int max = Mathf.Min(list.Count, 8);
+		int count = Random.Range(0, max + 1);
+		for (int i = 0; i < count; i++)
 		{
-			allTextures = Resources.FindObjectsOfTypeAll<Texture2D>();
-		}
-		for (int j = 0; j < list.Count; j++)
-		{
-			if (list[j].GetComponent<Renderer>().materials.Length == 1)
-			{
-				AddPosterMaterialToWall(list[j], array2);
-			}
+			AddPosterMaterialToWall(list[i], posterFiles);
 		}
 	}
 
 	private void AddPosterMaterialToWall(GameObject wall, string[] posterFiles)
 	{
+		if (wall == null)
+		{
+			return;
+		}
 		Renderer component = wall.GetComponent<Renderer>();
 		if (component == null)
 		{
@@ -47,21 +80,26 @@ public class RandomPosterApplier : MonoBehaviour
 		}
 		Material material = new Material(Shader.Find("Legacy Shaders/Transparent/Cutout/Diffuse"));
 		Texture2D texture2D = null;
-		if (texture2D == null && allTextures != null && allTextures.Length > 0)
+		if (allTextures != null && allTextures.Length > 0)
 		{
 			texture2D = allTextures[Random.Range(0, allTextures.Length)];
 		}
-		if (texture2D != null)
+		if (texture2D == null)
 		{
-			material.mainTexture = texture2D;
+			return;
 		}
+		material.mainTexture = texture2D;
 		Material[] sharedMaterials = component.materials;
-		List<Material> list = new List<Material>();
-		if (sharedMaterials != null)
+		if (sharedMaterials == null)
 		{
-			list.AddRange(sharedMaterials);
+			return;
 		}
-		list.Add(material);
-		component.materials = list.ToArray();
+		Material[] array = new Material[sharedMaterials.Length + 1];
+		for (int i = 0; i < sharedMaterials.Length; i++)
+		{
+			array[i] = sharedMaterials[i];
+		}
+		array[sharedMaterials.Length] = material;
+		component.materials = array;
 	}
 }
