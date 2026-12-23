@@ -32,14 +32,10 @@ public class SwingingDoorScript : MonoBehaviour
 		if (myAudio == null) myAudio = gameObject.AddComponent<AudioSource>();
 		sm = Object.FindObjectOfType<SubtitleManager>();
 		if (gc == null) gc = Object.FindObjectOfType<GameControllerScript>();
-		if (gc != null && gc.mode == "pizza")
+		if (gc != null && gc.mode == "pizza" && gc.aud_SchoolOfTerror == null)
 		{
 			requirementMet = true;
 			UnlockDoor();
-		}
-		else if (!requirementMet)
-		{
-			bDoorLocked = true;
 		}
 	}
 

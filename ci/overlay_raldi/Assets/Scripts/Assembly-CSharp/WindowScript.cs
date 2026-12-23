@@ -52,6 +52,11 @@ public class WindowScript : MonoBehaviour
 		{
 			sm.Add3DSubtitle("*Glass breaks!*", 1f, Color.white, base.transform);
 		}
+		AudioSource src = GetComponent<AudioSource>();
+		if (src != null)
+		{
+			src.Play();
+		}
 		if (hear && gc != null)
 		{
 			gc.Hear(base.transform.position, 1f);
