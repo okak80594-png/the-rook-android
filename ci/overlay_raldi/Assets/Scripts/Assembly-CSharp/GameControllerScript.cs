@@ -555,22 +555,41 @@ public class GameControllerScript : MonoBehaviour
 		}
 		mode = PlayerPrefs.GetString("CurrentMode", "story");
 		extreme = PlayerPrefs.GetInt("Extreme", 0) == 1 && mode != "story";
-		item = new int[3];
-		itemSlot = new RawImage[3];
-		itemSlotPrevious = new RawImage[3];
-		itemSlotBgs = new Image[3];
-		itemNames = new string[35]
+		if (item == null || item.Length < 3)
 		{
-			"Nothing", "Energy Flavored Zesty Bar", "Swinging Door Lock", "Principal's Keys", "BSODA", "Quarter",
-			"Baldi's Least Favorite Tape", "Alarm Clock", "WD-NoSquee", "Safety Scissors", "Techno-Boots",
-			"Dirty Chalk Eraser", "Diet BSODA", "Principal Whistle", "An Apple for Baldi", "Place Holder",
-			"Present", "Evil BSODA", "Grass Block", "Detention Donut", "Baldi-Ball", "A Crackpipe for Raldi",
-			"Dangerous Teleporter", "Get Out of Jail Free Card", "Hammer", "Dave's Favorite Pizza",
-			"USB With a VIRUS!", "Shiny-Blocking Sunglasses", "Mysterious Teleporter", "Orange Soda",
-			"Four's Original Ultimate Refresh", "'Nana Peel", "Coin Slot", "leeP anaN'", "Gum"
-		};
-		itemTextures = new Texture[10];
-		itemTexturesLarge = new Texture[11];
+			item = new int[3];
+		}
+		if (itemNames == null || itemNames.Length < 35)
+		{
+			itemNames = new string[35]
+			{
+				"Nothing", "Energy Flavored Zesty Bar", "Swinging Door Lock", "Principal's Keys", "BSODA", "Quarter",
+				"Baldi's Least Favorite Tape", "Alarm Clock", "WD-NoSquee", "Safety Scissors", "Techno-Boots",
+				"Dirty Chalk Eraser", "Diet BSODA", "Principal Whistle", "An Apple for Baldi", "Place Holder",
+				"Present", "Evil BSODA", "Grass Block", "Detention Donut", "Baldi-Ball", "A Crackpipe for Raldi",
+				"Dangerous Teleporter", "Get Out of Jail Free Card", "Hammer", "Dave's Favorite Pizza",
+				"USB With a VIRUS!", "Shiny-Blocking Sunglasses", "Mysterious Teleporter", "Orange Soda",
+				"Four's Original Ultimate Refresh", "'Nana Peel", "Coin Slot", "leeP anaN'", "Gum"
+			};
+		}
+		if (itemTextures == null || itemTextures.Length < 35)
+		{
+			Texture[] keep = itemTextures;
+			itemTextures = new Texture[35];
+			if (keep != null)
+			{
+				for (int i = 0; i < keep.Length && i < itemTextures.Length; i++) itemTextures[i] = keep[i];
+			}
+		}
+		if (itemTexturesLarge == null || itemTexturesLarge.Length < 35)
+		{
+			Texture[] keepLarge = itemTexturesLarge;
+			itemTexturesLarge = new Texture[35];
+			if (keepLarge != null)
+			{
+				for (int i = 0; i < keepLarge.Length && i < itemTexturesLarge.Length; i++) itemTexturesLarge[i] = keepLarge[i];
+			}
+		}
 		timerSca = 1f;
 		targetSchoolColor = Color.white;
 		buzzSoundPlayed = false;
