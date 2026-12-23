@@ -7,6 +7,7 @@ public static class CrackHousePortInit
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 	private static void Init()
 	{
+		QualitySettings.SetQualityLevel(0, true);
 		PlayerPrefs.SetInt("DebugMode", 1);
 		PlayerPrefs.SetInt("FirstTime", 1);
 		PlayerPrefs.SetInt("MaxFps", 90);

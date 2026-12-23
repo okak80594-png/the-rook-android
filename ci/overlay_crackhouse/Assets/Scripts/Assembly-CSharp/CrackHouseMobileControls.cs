@@ -35,6 +35,10 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private int lastSceneHandle = -999999;
 	private float nextVisibilityPoll;
 	private GameControllerScript gc;
+	private PlayerMovementScript pm;
+	private GameControllerScript scaledGc;
+	private Camera minimapCam;
+	private Camera playerDisplayCam;
 	private readonly HashSet<int> activeTouches = new HashSet<int>();
 	private readonly List<int> staleTouches = new List<int>();
 	private readonly HashSet<int> slotTouches = new HashSet<int>();
@@ -244,20 +248,88 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		return t != null ? t.GetComponent<TouchButton>() : null;
 	}
 
-	private Rect TabRect()
+	private static Rect GetGuiRect(RectTransform rt)
 	{
-		float h = Screen.height * 0.095f;
-		float w = h * 1.65f;
-		float m = Screen.height * 0.025f;
-		float gap = h * 0.18f;
-		float x0 = (Screen.width - (w * 2f + gap)) * 0.5f;
-		return new Rect(x0, m, w, h);
+		if (rt == null)
+		{
+			return new Rect(0f, 0f, 0f, 0f);
+		}
+		Canvas c = rt.GetComponentInParent<Canvas>();
+		Camera cam = (c != null && c.renderMode != RenderMode.ScreenSpaceOverlay) ? c.worldCamera : null;
+		Vector3[] corners = new Vector3[4];
+		rt.GetWorldCorners(corners);
+		float xMin = float.MaxValue;
+		float xMax = float.MinValue;
+		float yMin = float.MaxValue;
+		float yMax = float.MinValue;
+		for (int i = 0; i < 4; i++)
+		{
+			Vector2 sp = RectTransformUtility.WorldToScreenPoint(cam, corners[i]);
+			if (sp.x < xMin) xMin = sp.x;
+			if (sp.x > xMax) xMax = sp.x;
+			if (sp.y < yMin) yMin = sp.y;
+			if (sp.y > yMax) yMax = sp.y;
+		}
+		// GUI coordinates have origin at top-left.
+		return new Rect(xMin, Screen.height - yMax, xMax - xMin, yMax - yMin);
+	}
+
+	private static Rect AboveGuiRect(Rect anchor, float scale, float gapFactor)
+	{
+		float w = anchor.width * scale;
+		float h = anchor.height * scale;
+		float gap = anchor.height * gapFactor;
+		return new Rect(anchor.center.x - w * 0.5f, anchor.yMin - gap - h, w, h);
+	}
+
+	private Rect ButtonGuiRect(TouchButton tb, float scale)
+	{
+		if (tb == null) return new Rect(0f, 0f, 0f, 0f);
+		Rect r = GetGuiRect(tb.transform as RectTransform);
+		float size = Mathf.Max(r.width, r.height) * scale;
+		return new Rect(r.center.x - size * 0.5f, r.center.y - size * 0.5f, size, size);
 	}
 
 	private Rect DropRect()
 	{
-		Rect tab = TabRect();
-		return new Rect(tab.xMax + tab.height * 0.18f, tab.y, tab.width, tab.height);
+		if (runTb != null)
+		{
+			Rect run = ButtonGuiRect(runTb, 1f);
+			if (run.width > 0f && run.height > 0f)
+			{
+				return AboveGuiRect(run, 1.15f, 0.18f);
+			}
+		}
+		Rect fallback = ButtonGuiRect(interactTb, 1f);
+		if (fallback.width > 0f)
+		{
+			return AboveGuiRect(fallback, 1f, 0.18f);
+		}
+		float h = Screen.height * 0.09f;
+		return new Rect(Screen.width - h * 2.2f, Screen.height - h * 2.4f, h * 1.5f, h);
+	}
+
+	private Rect TabRect()
+	{
+		// TAB goes above SPACE (the Use button), DROP above Run (L SHIFT).
+		if (useTb != null)
+		{
+			Rect use = ButtonGuiRect(useTb, 1f);
+			if (use.width > 0f && use.height > 0f)
+			{
+				return AboveGuiRect(use, 1.15f, 0.18f);
+			}
+		}
+		if (interactTb != null)
+		{
+			Rect inter = ButtonGuiRect(interactTb, 1f);
+			if (inter.width > 0f && inter.height > 0f)
+			{
+				return AboveGuiRect(inter, 1f, 0.18f);
+			}
+		}
+		float h = Screen.height * 0.09f;
+		return new Rect(Screen.width - h * 3.6f, Screen.height - h * 2.4f, h * 1.5f, h);
 	}
 
 	private static bool ContainsGuiPoint(Rect guiRect, Vector2 touchPos)
@@ -318,7 +390,38 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		{
 			nextVisibilityPoll = Time.unscaledTime + 0.25f;
 			gc = FindObjectOfType<GameControllerScript>();
-			bool show = gc != null;
+			pm = FindObjectOfType<PlayerMovementScript>();
+			if (gc != null)
+			{
+				if (gc != scaledGc)
+				{
+					scaledGc = gc;
+					EnlargeHud(gc);
+				}
+				minimapCam = gc.minimapCamera;
+			}
+			else
+			{
+				scaledGc = null;
+				minimapCam = null;
+			}
+			if (playerDisplayCam == null)
+			{
+				Camera[] cams = FindObjectsOfType<Camera>();
+				for (int ci = 0; ci < cams.Length; ci++)
+				{
+					if (cams[ci] != null && cams[ci].gameObject.name == "PlayerDisplayCamera")
+					{
+						playerDisplayCam = cams[ci];
+						break;
+					}
+				}
+			}
+			else if (!playerDisplayCam.gameObject.activeInHierarchy)
+			{
+				playerDisplayCam = null;
+			}
+			bool show = gc != null || pm != null;
 			if (rigGo.activeSelf != show)
 			{
 				if (!show)
@@ -330,11 +433,41 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			}
 		}
 
-		if (!rigGo.activeSelf || panel == null || gc == null)
+		if (!rigGo.activeSelf || panel == null)
 		{
 			return;
 		}
+		// Healthy FPS: the minimap / player-display cameras render whole
+		// scenes into tiny UI textures, so refresh them only a few times a second.
+		if (minimapCam != null)
+		{
+			bool on = (Time.frameCount % 10) == 0;
+			if (minimapCam.enabled != on) minimapCam.enabled = on;
+		}
+		if (playerDisplayCam != null)
+		{
+			bool on = (Time.frameCount % 4) == 0;
+			if (playerDisplayCam.enabled != on) playerDisplayCam.enabled = on;
+		}
 		FeedTouches();
+	}
+
+	private static void EnlargeHud(GameControllerScript controller)
+	{
+		if (controller == null)
+		{
+			return;
+		}
+		if (controller.slots != null)
+		{
+			Transform t = controller.slots.transform;
+			t.localScale = t.localScale * 1.55f;
+		}
+		if (controller.basicSlots != null)
+		{
+			Transform t = controller.basicSlots.transform;
+			t.localScale = t.localScale * 1.55f;
+		}
 	}
 
 	private void FeedTouches()
@@ -484,6 +617,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		{
 			return -1;
 		}
+		Vector2 guiPos = new Vector2(screenPos.x, Screen.height - screenPos.y);
 		int n = Mathf.Min(gc.itemSlot.Length, 10);
 		for (int i = 0; i < n; i++)
 		{
@@ -497,9 +631,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			{
 				continue;
 			}
-			Canvas c = slot.GetComponentInParent<Canvas>();
-			Camera cam = (c != null && c.renderMode != RenderMode.ScreenSpaceOverlay) ? c.worldCamera : null;
-			if (RectTransformUtility.RectangleContainsScreenPoint(rt, screenPos, cam))
+			Rect r = GetGuiRect(rt);
+			// Generous touch area: slots are tiny on a phone screen.
+			float padX = r.width * 0.22f;
+			float padY = r.height * 0.35f;
+			r = new Rect(r.xMin - padX, r.yMin - padY, r.width + padX * 2f, r.height + padY * 2f);
+			if (r.Contains(guiPos))
 			{
 				return i;
 			}
@@ -535,7 +672,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	{
 		CrackHouseMobileInput.BeginFrame();
 
-		if (rigGo == null || !rigGo.activeSelf || panel == null || gc == null)
+		if (rigGo == null || !rigGo.activeSelf || panel == null)
 		{
 			CrackHouseMobileInput.SetMove(Vector2.zero);
 			return;

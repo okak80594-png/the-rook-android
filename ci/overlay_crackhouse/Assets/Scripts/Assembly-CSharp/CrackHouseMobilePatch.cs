@@ -29,6 +29,8 @@ public static class CrackHouseMobilePatch
 	private static bool debugListenerAttached;
 	private static bool debugAutoEnabled;
 	private static float nextDebugSearch;
+	private static float nextMenuPoll;
+	private static bool menuModesUnlocked;
 
 	private static readonly List<MonoBehaviour> tmpComps = new List<MonoBehaviour>();
 
@@ -58,8 +60,23 @@ public static class CrackHouseMobilePatch
 	{
 		try
 		{
+			QualitySettings.SetQualityLevel(0, true);
+			QualitySettings.pixelLightCount = 0;
+			QualitySettings.shadows = ShadowQuality.Disable;
+			QualitySettings.shadowResolution = ShadowResolution.Low;
+			QualitySettings.shadowDistance = 0f;
+			QualitySettings.antiAliasing = 0;
+			QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+			QualitySettings.softParticles = false;
+			QualitySettings.softVegetation = false;
+			QualitySettings.realtimeReflectionProbes = false;
 			QualitySettings.vSyncCount = 0;
+			QualitySettings.lodBias = 0.3f;
+			QualitySettings.maximumLODLevel = 0;
+			QualitySettings.particleRaycastBudget = 4;
+			QualitySettings.textureQuality = 1;
 			Application.targetFrameRate = 90;
+			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 		}
 		catch (System.Exception)
 		{
@@ -79,6 +96,8 @@ public static class CrackHouseMobilePatch
 		debugListenerAttached = false;
 		debugAutoEnabled = false;
 		nextDebugSearch = 0f;
+		nextMenuPoll = 0f;
+		menuModesUnlocked = false;
 		CrackHouseMobileInput.ClearAll();
 	}
 
@@ -93,14 +112,70 @@ public static class CrackHouseMobilePatch
 		Object.DontDestroyOnLoad(go);
 		runner = go.AddComponent<CrackHouseMobileRuntimeRunner>();
 		go.AddComponent<CrackHouseMobileControls>();
-		go.AddComponent<CrackHouseDiagnostics>();
 	}
 
 	private static void Apply()
 	{
 		EnsureEventSystem();
 		DisableLegacyMobileControls();
+		OptimizeScene();
 		Poll();
+	}
+
+	private static void OptimizeScene()
+	{
+		try
+		{
+			// Post-processing stack + HDR + shadows are the heaviest mobile costs.
+			MonoBehaviour[] behaviours = Object.FindObjectsOfType<MonoBehaviour>();
+			for (int i = 0; i < behaviours.Length; i++)
+			{
+				MonoBehaviour mb = behaviours[i];
+				if (mb == null) continue;
+				string tn = mb.GetType().Name;
+				if (tn == "PostProcessLayer" && mb.enabled)
+				{
+					mb.enabled = false;
+				}
+			}
+			Camera[] cams = Object.FindObjectsOfType<Camera>();
+			for (int i = 0; i < cams.Length; i++)
+			{
+				Camera cam = cams[i];
+				if (cam == null) continue;
+				cam.allowHDR = false;
+				cam.allowMSAA = false;
+				cam.useOcclusionCulling = false;
+			}
+			Light[] lights = Object.FindObjectsOfType<Light>();
+			for (int i = 0; i < lights.Length; i++)
+			{
+				Light l = lights[i];
+				if (l == null) continue;
+				l.shadows = LightShadows.None;
+				if (l.renderMode == LightRenderMode.ForcePixel)
+				{
+					l.renderMode = LightRenderMode.ForceVertex;
+				}
+			}
+			// "Load bald" reads Saved variables that don't exist on a fresh
+			// install and throws every launch; its graph aborts anyway.
+			GameObject loadBald = GameObject.Find("Load bald");
+			if (loadBald != null)
+			{
+				MonoBehaviour[] lb = loadBald.GetComponents<MonoBehaviour>();
+				for (int i = 0; i < lb.Length; i++)
+				{
+					if (lb[i] != null && lb[i].GetType().Name == "FlowMachine")
+					{
+						lb[i].enabled = false;
+					}
+				}
+			}
+		}
+		catch (System.Exception)
+		{
+		}
 	}
 
 	private static void DisableLegacyMobileControls()
@@ -192,6 +267,11 @@ public static class CrackHouseMobilePatch
 		{
 			nextDebugSearch = Time.unscaledTime + 0.25f;
 			PollDebugMenu();
+		}
+		if (!menuModesUnlocked && Time.unscaledTime >= nextMenuPoll)
+		{
+			nextMenuPoll = Time.unscaledTime + 0.2f;
+			UnlockMenuModes();
 		}
 		HandleTab();
 	}
@@ -311,6 +391,61 @@ public static class CrackHouseMobilePatch
 				ApplyDebugState(debugToggle.isOn);
 			}
 		}
+	}
+
+	private static void UnlockMenuModes()
+	{
+		if (SceneManager.GetActiveScene().name != "MainMenu")
+		{
+			return;
+		}
+		MainMenuScript mms = Object.FindObjectOfType<MainMenuScript>();
+		PlayerStats stats = Object.FindObjectOfType<PlayerStats>();
+		if (mms == null && stats == null)
+		{
+			return;
+		}
+		// Unlock Ishaan mode (needed by GameControllerScript.StartGame) without
+		// touching any completion flags/badges (storyModeWon, beatHardMode, theEnd).
+		if (stats != null && stats.data != null && !stats.data.ishaanModeUnlocked)
+		{
+			stats.data.ishaanModeUnlocked = true;
+			stats.Save();
+		}
+		if (mms != null)
+		{
+			if (mms.hardModeButton != null)
+			{
+				for (int i = 0; i < mms.hardModeButton.Length; i++)
+				{
+					Button b = mms.hardModeButton[i];
+					if (b == null) continue;
+					if (!b.interactable) b.interactable = true;
+					Image img = b.GetComponent<Image>();
+					if (img != null) img.color = Color.white;
+				}
+			}
+			if (mms.hardModeDesc != null)
+			{
+				for (int i = 0; i < mms.hardModeDesc.Length; i++)
+				{
+					if (mms.hardModeDesc[i] == null) continue;
+					if (i == 0)
+					{
+						mms.hardModeDesc[i].text = "Can you beat Raldi's hardest challenge yet?";
+					}
+					else if (i == 1)
+					{
+						mms.hardModeDesc[i].text = "10/10...\nDo you have what it takes?";
+					}
+				}
+			}
+			if (mms.ishaanMode != null && !mms.ishaanMode.activeSelf)
+			{
+				mms.ishaanMode.SetActive(true);
+			}
+		}
+		menuModesUnlocked = true;
 	}
 
 	private static void OnDebugToggleChanged(bool isOn)

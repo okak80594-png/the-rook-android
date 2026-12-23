@@ -612,6 +612,19 @@ if nps != ps:
 else:
     log('WARNING ProjectSettings post-patch matched nothing')
 
+# ------------------------------------------------ QualitySettings: force Very Low
+qs_path = os.path.join(PROJ, 'ProjectSettings', 'QualitySettings.asset')
+qs = read_text(qs_path)
+nqs = re.sub(r'(?m)^  m_CurrentQuality: \d+', '  m_CurrentQuality: 0', qs)
+nqs = re.sub(r'(?m)^    Android: \d+', '    Android: 0', nqs)
+nqs = re.sub(r'(?m)^    iPhone: \d+', '    iPhone: 0', nqs)
+nqs = re.sub(r'(?m)^    tvOS: \d+', '    tvOS: 0', nqs)
+if nqs != qs:
+    write_text(qs_path, nqs)
+    log('patched QualitySettings (current quality = Very Low, Android default = 0)')
+else:
+    log('WARNING QualitySettings post-patch matched nothing')
+
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')
 os.makedirs(editor_dir, exist_ok=True)

@@ -50,15 +50,8 @@ public class SaveFileCreation : MonoBehaviour
 				ps.Save();
 			}
 		}
-		catch (Exception ex)
+		catch (Exception)
 		{
-			try
-			{
-				CrackHouseDiagnostics.ReportError("SaveAndMenu: " + ex.GetType().Name + ": " + ex.Message);
-			}
-			catch (Exception)
-			{
-			}
 		}
 		SceneManager.LoadScene("MainMenu");
 	}

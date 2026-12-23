@@ -157,13 +157,6 @@ public static class SaveLoadManager
 
 	private static void ReportError(string msg)
 	{
-		try
-		{
-			CrackHouseDiagnostics.ReportError(msg);
-		}
-		catch (Exception)
-		{
-		}
 		Debug.LogWarning("[CrackHouseSave] " + msg);
 	}
 }
