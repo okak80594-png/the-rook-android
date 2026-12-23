@@ -516,10 +516,45 @@ public class GameControllerScript : MonoBehaviour
 
 	private void Awake()
 	{
+		float jeffyRoll = Random.Range(0f, 100f);
+		jeffy = Mathf.RoundToInt(jeffyRoll);
+		jeffyActive = false;
+		if (jeffy >= 100f)
+		{
+			if (schoolMusic != null) schoolMusic.clip = aud_JeffyHouse;
+			jeffyActive = true;
+		}
+		else if (PlayerPrefs.GetInt("Raldi", 0) == 1)
+		{
+			if (PlayerPrefs.GetInt("Baldi", 0) == 1)
+			{
+				if (schoolMusic != null) schoolMusic.clip = aud_DoubleTrouble;
+			}
+			else
+			{
+				if (schoolMusic != null) schoolMusic.clip = aud_Crackhouse;
+				if (raldicator != null)
+				{
+					Vector3 lp = raldicator.localPosition;
+					lp.x += raldicatorOffset;
+					raldicator.localPosition = lp;
+				}
+				if (beasticator != null)
+				{
+					Vector3 bp = beasticator.localPosition;
+					bp.x += raldicatorOffset;
+					beasticator.localPosition = bp;
+				}
+			}
+		}
+		if (schoolMusic != null) schoolMusic.Play();
+		if (musicBeat == null) musicBeat = GetComponent<MusicBeat>();
+		if (mode != "reflex" && mode != "pacman" && mode != "oppo" && PlayerPrefs.GetInt("Raldi", 0) != 1 && npcEnablerStart != null)
+		{
+			npcEnablerStart.SetActive(true);
+		}
 		mode = PlayerPrefs.GetString("CurrentMode", "story");
-		extreme = PlayerPrefs.GetInt("Extreme", 0) == 1;
-		jeffy = PlayerPrefs.GetFloat("Jeffy", 99f);
-		jeffyActive = PlayerPrefs.GetInt("Raldi", 0) == 1 || PlayerPrefs.GetInt("Baldi", 0) == 1;
+		extreme = PlayerPrefs.GetInt("Extreme", 0) == 1 && mode != "story";
 		item = new int[3];
 		itemSlot = new RawImage[3];
 		itemSlotPrevious = new RawImage[3];
