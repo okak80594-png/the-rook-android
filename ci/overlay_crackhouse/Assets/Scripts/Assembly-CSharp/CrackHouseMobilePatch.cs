@@ -74,7 +74,6 @@ public static class CrackHouseMobilePatch
 			QualitySettings.lodBias = 0.3f;
 			QualitySettings.maximumLODLevel = 0;
 			QualitySettings.particleRaycastBudget = 4;
-			QualitySettings.textureQuality = 1;
 			Application.targetFrameRate = 90;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 		}
