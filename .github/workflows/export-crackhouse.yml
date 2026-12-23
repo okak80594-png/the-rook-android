@@ -1,0 +1,95 @@
+name: Export CrackHouse project
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [crackhouse-build]
+    paths:
+      - .github/workflows/export-crackhouse.yml
+      - ci/extract_assets.py
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip
+
+      - name: Download game source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl
+          gh release download crackhouse --repo "$GITHUB_REPOSITORY" --pattern crackhouse_game.zip --dir /tmp/dl
+          ls -lh /tmp/dl
+
+      - name: Extract all assets with AssetRipper
+        run: |
+          python3 ci/extract_assets.py "/tmp/dl/crackhouse_game.zip" /tmp/export --work /tmp/ar
+          du -sh /tmp/export/ExportedProject
+          ls /tmp/export/ExportedProject
+
+      - name: Pack exported project and text subset
+        run: |
+          cd /tmp/export
+          find ExportedProject -maxdepth 2 -type d | head -60
+          echo '=== scripts ==='
+          ls ExportedProject/Assets/Scripts/Assembly-CSharp 2>/dev/null | head -60 || true
+          7z a -mx=1 -mmt=4 /tmp/crackhouse_export.7z ExportedProject > /tmp/7z.log
+          ls -lh /tmp/crackhouse_export.7z
+          python3 - <<'PY'
+          import os, zipfile
+          src='/tmp/export/ExportedProject'
+          out='/tmp/crackhouse_export_text.zip'
+          keep_ext={'.cs','.unity','.prefab','.asset','.mat','.meta','.controller','.anim','.shader','.cginc','.json','.txt','.xml','.yaml','.yml','.inputactions','.overrideController','.mask','.physicMaterial','.fontsettings','.guiskin','.flare','.renderTexture','.lighting','.mixer','.playable','.preset','.signal','.spriteatlas','.ttf','.otf'}
+          skip_dirs={'Texture2D','AudioClip','VideoClip','Texture'}
+          count=0; total=0
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for root,dirs,files in os.walk(src):
+                  rel=os.path.relpath(root,src)
+                  parts=rel.split(os.sep)
+                  for f in files:
+                      p=os.path.join(root,f)
+                      try: sz=os.path.getsize(p)
+                      except OSError: continue
+                      ext=os.path.splitext(f)[1].lower()
+                      if any(part in skip_dirs for part in parts):
+                          include = (ext=='.meta')
+                      else:
+                          include = ext in keep_ext or (sz<150000 and ext not in {'.png','.jpg','.jpeg','.tga','.bmp','.wav','.ogg','.mp3','.dll','.so','.exe','.mp4','.mov'})
+                      if include:
+                          z.write(p, os.path.relpath(p,src)); count+=1; total+=sz
+          print('slim files',count,'uncompressed',total,'zip',os.path.getsize(out))
+          PY
+          ls -lh /tmp/crackhouse_export_text.zip
+
+      - name: Upload export assets to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload crackhouse /tmp/crackhouse_export.7z /tmp/crackhouse_export_text.zip --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload text export artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crackhouse-export-text
+          path: /tmp/crackhouse_export_text.zip
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload full export artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crackhouse-export-full
+          path: /tmp/crackhouse_export.7z
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
