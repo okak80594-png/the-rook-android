@@ -10,15 +10,40 @@ public class NPCEnabler : MonoBehaviour
 
 	private void Awake()
 	{
-		ApplyNPCStates();
+		if (npcs == null)
+		{
+			Debug.LogWarning("NPCEnabler: array size mismatch nyaaa :3");
+			return;
+		}
+		if (npcNames == null)
+		{
+			Debug.LogWarning("NPCEnabler: array size mismatch nyaaa :3");
+			return;
+		}
+		if (npcDefaults == null)
+		{
+			Debug.LogWarning("NPCEnabler: array size mismatch nyaaa :3");
+			return;
+		}
+		if (npcs.Length != npcNames.Length || npcs.Length != npcDefaults.Length)
+		{
+			Debug.LogWarning("NPCEnabler: array size mismatch nyaaa :3");
+		}
+		for (int i = 0; i < npcs.Length; i++)
+		{
+			if (i >= npcNames.Length || i >= npcDefaults.Length)
+			{
+				break;
+			}
+			int value = PlayerPrefs.GetInt(npcNames[i], npcDefaults[i] ? 1 : 0);
+			if (npcs[i] != null)
+			{
+				npcs[i].SetActive(value == 1);
+			}
+		}
 	}
 
 	private void OnDisable()
-	{
-		ApplyNPCStates();
-	}
-
-	private void ApplyNPCStates()
 	{
 		if (npcs == null)
 		{
@@ -26,16 +51,10 @@ public class NPCEnabler : MonoBehaviour
 		}
 		for (int i = 0; i < npcs.Length; i++)
 		{
-			if (npcs[i] == null)
+			if (npcs[i] != null)
 			{
-				continue;
+				npcs[i].SetActive(false);
 			}
-			bool flag = (i < npcDefaults.Length) ? npcDefaults[i] : true;
-			if (npcNames != null && i < npcNames.Length && !string.IsNullOrEmpty(npcNames[i]))
-			{
-				flag = PlayerPrefs.GetInt("NPC_" + npcNames[i], flag ? 1 : 0) == 1;
-			}
-			npcs[i].SetActive(flag);
 		}
 	}
 }

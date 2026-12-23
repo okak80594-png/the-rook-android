@@ -13,7 +13,7 @@ using UnityEngine.UI;
 [DefaultExecutionOrder(-10000)]
 public sealed class RaldiMobileControls : MonoBehaviour
 {
-	private const float LookGain = 0.35f; // ~35 deg per 4 cm swipe
+	private const float LookGain = 0.63f; // touch sensitivity
 
 	private GameObject rigGo;
 	private InputRig rig;

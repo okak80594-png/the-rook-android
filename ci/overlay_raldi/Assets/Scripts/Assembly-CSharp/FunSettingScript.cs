@@ -20,7 +20,7 @@ public class FunSettingScript : MonoBehaviour
 
 	private void Awake()
 	{
-		if (string.IsNullOrEmpty(settingName))
+		if (string.IsNullOrEmpty(settingName) && base.gameObject != null)
 		{
 			settingName = base.gameObject.name;
 		}
@@ -30,19 +30,23 @@ public class FunSettingScript : MonoBehaviour
 			if (defaultOn && funSetting != null)
 			{
 				funSetting.isOn = true;
+				PlayerPrefs.SetInt(settingName, 1);
+				PlayerPrefs.Save();
 			}
-			PlayerPrefs.SetInt(settingName, defaultOn ? 1 : 0);
-			PlayerPrefs.Save();
 		}
 		else if (funSetting != null)
 		{
 			funSetting.isOn = PlayerPrefs.GetInt(settingName, 0) == 1;
 		}
-		if (requirement != null && requiredFor != null)
+		if (requirement != null)
 		{
-			requiredFor.Add(funSetting);
+			FunSettingScript funSettingScript = requirement.GetComponent<FunSettingScript>();
+			if (funSettingScript != null && funSettingScript.requiredFor != null)
+			{
+				funSettingScript.requiredFor.Add(funSetting);
+			}
 		}
-		if (funSetting != null)
+		if (funSetting != null && funSetting.onValueChanged != null)
 		{
 			funSetting.onValueChanged.AddListener(OnToggleValueChanged);
 		}
@@ -51,26 +55,35 @@ public class FunSettingScript : MonoBehaviour
 	private void OnToggleValueChanged(bool isOn)
 	{
 		PlayerPrefs.SetInt(settingName, isOn ? 1 : 0);
-		if (!forcedByRequirement)
+		if (!isOn)
 		{
+			forcedByRequirement = false;
 			if (requiredFor != null)
 			{
 				for (int i = 0; i < requiredFor.Count; i++)
 				{
-					Toggle t = requiredFor[i];
-					if (t == null) continue;
-					FunSettingScript other = t.GetComponent<FunSettingScript>();
-					if (isOn && other != null && !other.forcedByRequirement)
+					Toggle toggle = requiredFor[i];
+					if (!(toggle != null))
 					{
-						other.funSetting.isOn = true;
+						continue;
+					}
+					toggle.isOn = false;
+					FunSettingScript funSettingScript = toggle.GetComponent<FunSettingScript>();
+					if (funSettingScript != null && funSettingScript.forcedByRequirement)
+					{
+						if (funSettingScript.funSetting != null)
+						{
+							funSettingScript.funSetting.isOn = false;
+						}
+						funSettingScript.forcedByRequirement = false;
 					}
 				}
 			}
-			if (requirement != null && !requirement.isOn)
-			{
-				forcedByRequirement = true;
-				requirement.isOn = true;
-			}
+		}
+		else if (requirement != null && !requirement.isOn)
+		{
+			requirement.isOn = true;
+			forcedByRequirement = true;
 		}
 		PlayerPrefs.Save();
 	}
@@ -89,7 +102,7 @@ public class FunSettingScript : MonoBehaviour
 
 	private void OnDestroy()
 	{
-		if (funSetting != null)
+		if (funSetting != null && funSetting.onValueChanged != null)
 		{
 			funSetting.onValueChanged.RemoveListener(OnToggleValueChanged);
 		}
