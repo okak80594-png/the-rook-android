@@ -14,7 +14,6 @@ public class NotebookScript : MonoBehaviour
 	public MathMachineScript mm;
 	public bool lastCollectedPizzaMode;
 	private NotebookRandom nr;
-	bool RemoveMathGame = true;
 
 	private void Start()
 	{
@@ -34,7 +33,10 @@ public class NotebookScript : MonoBehaviour
 		{
 			if (respawnTime > 0f)
 			{
-				if (player != null && (base.transform.position - player.position).magnitude > 60f) respawnTime -= Time.deltaTime;
+				if (player != null && (base.transform.position - player.position).magnitude > 60f && gc.notebooks > 0)
+				{
+					respawnTime -= Time.deltaTime;
+				}
 			}
 			else if (!up)
 			{
@@ -48,25 +50,40 @@ public class NotebookScript : MonoBehaviour
 		RaycastHit hitInfo;
 		if (!Physics.Raycast(ray, out hitInfo) || hitInfo.transform == null) return;
 		bool isNotebook = hitInfo.transform.CompareTag("Notebook") || hitInfo.transform == base.transform || hitInfo.transform.IsChildOf(base.transform);
-		if (!isNotebook || Vector3.Distance(player.position, base.transform.position) >= openingDistance) return;
-		base.transform.position = new Vector3(base.transform.position.x, -20f, base.transform.position.z);
+		if (!isNotebook) return;
+		if (Vector3.Distance(player.position, base.transform.position) >= openingDistance) return;
+		Vector3 pos = base.transform.position;
+		base.transform.position = new Vector3(pos.x, -20f, pos.z);
 		up = false;
-		respawnTime = 120f;
-		if (gc.mode == "pizza") lastCollectedPizzaMode = true;
-		gc.CollectNotebook();
-		if (!RemoveMathGame)
+		respawnTime = 99f;
+		if (PlayerPrefs.GetInt("YCTP", 0) == 1 && gc.mode != "pizza")
 		{
-			GameObject gameObject = Object.Instantiate(learningGame);
-			gameObject.GetComponent<MathGameScript>().gc = gc;
-			gameObject.GetComponent<MathGameScript>().playerPosition = player.position;
+			if (learningGame != null)
+			{
+				GameObject gameObject = Object.Instantiate(learningGame);
+				MathGameScript mgs = gameObject.GetComponent<MathGameScript>();
+				if (mgs != null)
+				{
+					mgs.gc = gc;
+					if (player != null) mgs.playerPosition = player.position;
+				}
+				else
+				{
+					gc.CollectNotebook();
+				}
+			}
+			else
+			{
+				gc.CollectNotebook();
+			}
 		}
-		if (RemoveMathGame)
+		else
 		{
-			if (bsc != null) bsc.GetAngry(1f);
-			if (gc.player != null) gc.player.stamina = gc.player.maxStamina;
-			gc.ActivateLearningGame();
-			gc.DeactivateLearningGame(base.gameObject);
-			if (!gc.spoopMode) gc.ActivateSpoopMode();
+			if (gc.notebooks == gc.maxNotebooks - 1 && gc.mode == "pizza")
+			{
+				lastCollectedPizzaMode = true;
+			}
+			gc.CollectNotebook();
 		}
 	}
 
