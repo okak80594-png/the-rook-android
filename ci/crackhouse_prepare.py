@@ -366,9 +366,9 @@ log('legacy Input rewrites: %d in %d files' % (input_rewrites, input_files))
 
 # ----------------------------- decompiler artifact cleanup (C# compile fixes)
 attr_re = re.compile(
-    r'\[(?:(?:return|field|param):\s*)?(?:global::)?(?:System\.Runtime\.CompilerServices\.)?Nullable(?:Context)?(?:Attribute)?\([^]]*\)\]\s*'
-    r'|\[(?:(?:return|field|param):\s*)?(?:global::)?(?:System\.Diagnostics\.CodeAnalysis\.)?(?:MaybeNull|NotNull|AllowNull|DisallowNull|'
-    r'MaybeNullWhen|NotNullWhen|MemberNotNull|MemberNotNullWhen|NotNullIfNotNull)(?:Attribute)?(?:\([^]]*\))?\]\s*')
+    r'\[(?:(?:return|field|param|method):\s*)?(?:global::)?(?:System\.Runtime\.CompilerServices\.)?Nullable(?:Context)?(?:Attribute)?\([^)]*\)\]\s*'
+    r'|\[(?:(?:return|field|param|method):\s*)?(?:global::)?(?:System\.Diagnostics\.CodeAnalysis\.)?(?:MaybeNull|NotNull|AllowNull|DisallowNull|'
+    r'MaybeNullWhen|NotNullWhen|MemberNotNull|MemberNotNullWhen|NotNullIfNotNull)(?:Attribute)?(?:\([^)]*\))?\]\s*')
 ref_re = re.compile(r'ref readonly ([A-Za-z_][\w.<>,\[\]\s]*?) (\w+) = ref ([^;]+);')
 artifact_files = 0
 artifact_changes = 0
