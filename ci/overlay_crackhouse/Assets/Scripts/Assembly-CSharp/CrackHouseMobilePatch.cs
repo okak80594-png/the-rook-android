@@ -265,7 +265,7 @@ public static class CrackHouseMobilePatch
 			QualitySettings.shadowResolution = ShadowResolution.Low;
 			QualitySettings.shadowDistance = 0f;
 			QualitySettings.antiAliasing = 0;
-			QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+			QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
 			QualitySettings.softParticles = false;
 			QualitySettings.softVegetation = false;
 			QualitySettings.realtimeReflectionProbes = false;
@@ -273,7 +273,7 @@ public static class CrackHouseMobilePatch
 			QualitySettings.lodBias = 0.3f;
 			QualitySettings.maximumLODLevel = 0;
 			QualitySettings.particleRaycastBudget = 4;
-			QualitySettings.masterTextureLimit = 1;
+			QualitySettings.masterTextureLimit = 0;
 			float rd = PlayerPrefs.GetFloat("RenderDistance");
 			if (rd <= 0f || rd > 85f)
 			{
@@ -286,7 +286,7 @@ public static class CrackHouseMobilePatch
 				refreshRequested = true;
 				try
 				{
-					Resolution cur = Screen.currentResolution;
+					UnityEngine.Resolution cur = Screen.currentResolution;
 					if (cur.width > 0 && cur.height > 0)
 					{
 						Screen.SetResolution(cur.width, cur.height, FullScreenMode.FullScreenWindow, 90);

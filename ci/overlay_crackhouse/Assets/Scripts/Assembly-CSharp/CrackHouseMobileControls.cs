@@ -282,8 +282,9 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		int sw = Screen.width;
 		int sh = Screen.height;
 		if (sw <= 0 || sh <= 0) return;
-		int w = Mathf.Max(320, Mathf.RoundToInt(sw * 0.5f));
-		int h = Mathf.Max(180, Mathf.RoundToInt(sh * 0.5f));
+		// Native resolution: textures stay sharp; other optimizations do the work.
+		int w = Mathf.Max(320, sw);
+		int h = Mathf.Max(180, sh);
 		if (worldRT != null && (w != worldRTW || h != worldRTH))
 		{
 			ReleaseWorldRTCameras();
