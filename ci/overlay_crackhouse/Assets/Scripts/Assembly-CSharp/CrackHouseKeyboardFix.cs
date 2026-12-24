@@ -70,7 +70,7 @@ public sealed class CrackHouseKeyboardFix : MonoBehaviour
 			forcingField = null;
 			return;
 		}
-		if (IsFocused(forcingField) && KeyboardShown())
+		if (IsFocused(forcingField) && KeyboardShown(forcingField))
 		{
 			forcingField = null;
 			return;
@@ -87,7 +87,7 @@ public sealed class CrackHouseKeyboardFix : MonoBehaviour
 		}
 		if (IsFocused(forcingField))
 		{
-			if (KeyboardShown())
+			if (KeyboardShown(forcingField))
 			{
 				forcingField = null;
 				return;
@@ -248,11 +248,25 @@ public sealed class CrackHouseKeyboardFix : MonoBehaviour
 		}
 	}
 
-	private static bool KeyboardShown()
+	private static readonly System.Reflection.FieldInfo tmpKeyboardField =
+		typeof(TMP_InputField).GetField("m_SoftKeyboard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+	private static bool KeyboardShown(Component field)
 	{
 		try
 		{
-			return TouchScreenKeyboard.isSupported && TouchScreenKeyboard.status == TouchScreenKeyboard.Status.Visible;
+			if (!TouchScreenKeyboard.isSupported) return false;
+			TouchScreenKeyboard kb = null;
+			InputField lf = field as InputField;
+			if (lf != null)
+			{
+				kb = lf.touchScreenKeyboard;
+			}
+			else if (tmpKeyboardField != null)
+			{
+				kb = tmpKeyboardField.GetValue(field) as TouchScreenKeyboard;
+			}
+			return kb != null && kb.status == TouchScreenKeyboard.Status.Visible;
 		}
 		catch (System.Exception)
 		{
