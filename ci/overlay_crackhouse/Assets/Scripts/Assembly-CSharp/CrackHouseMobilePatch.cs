@@ -132,7 +132,6 @@ public static class CrackHouseMobilePatch
 			{
 				PlayerPrefs.SetFloat("RenderDistance", 500f);
 			}
-			QualitySettings.dynamicBatching = true;
 			QualitySettings.maxQueuedFrames = 1;
 			Application.targetFrameRate = 70;
 			Application.runInBackground = true;

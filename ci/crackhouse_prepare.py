@@ -1258,7 +1258,7 @@ batch_old = '  m_BuildTargetBatching: []'
 batch_new = ('  m_BuildTargetBatching:\n'
              '  - m_BuildTarget: Android\n'
              '    m_StaticBatching: 1\n'
-             '    m_DynamicBatching: 0')
+             '    m_DynamicBatching: 1')
 batch_patched = False
 if batch_old in nps:
     nps = nps.replace(batch_old, batch_new, 1)
