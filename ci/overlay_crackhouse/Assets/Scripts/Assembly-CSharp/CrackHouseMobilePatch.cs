@@ -7,7 +7,7 @@ using UnityEngine.UI;
 // Runtime-only glue for the CrackHouse mobile port:
 //  - CF2 is the only touch controls layer
 //  - forces EventSystem/StandaloneInputModule so UI buttons & toggles work
-//  - 60 FPS target, full-resolution textures
+//  - forced 70 FPS target, full-resolution textures
 //  - Debug Menu unlocked from the start (Debug toggle visible + on), and the
 //    original Bolt graph on "Mod Menu Handler" replaced by equivalent code
 //    (Debug toggle -> gc.ENABLED + Modmenu root, Tab -> Mod menu 2 + mute).
@@ -46,6 +46,12 @@ public static class CrackHouseMobilePatch
 	private static int heartbeatCount;
 
 	private static readonly List<Camera> extraCameras = new List<Camera>();
+
+	private static Camera finaleCamera;
+	private static AudioListener finaleListener;
+	private static Animator finaleAnimator;
+	private static bool finaleReleased;
+	private static int hudFixedScene = -999999;
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 	private static void Init()
@@ -126,7 +132,9 @@ public static class CrackHouseMobilePatch
 			{
 				PlayerPrefs.SetFloat("RenderDistance", 500f);
 			}
-			Application.targetFrameRate = 60;
+			QualitySettings.dynamicBatching = true;
+			QualitySettings.maxQueuedFrames = 1;
+			Application.targetFrameRate = 70;
 			Application.runInBackground = true;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 		}
@@ -161,6 +169,11 @@ public static class CrackHouseMobilePatch
 		// loads so MainMenuScript.Start() can never leave modes locked.
 		menuUnlockUntil = Time.unscaledTime + 3f;
 		extraCameras.Clear();
+		finaleCamera = null;
+		finaleListener = null;
+		finaleAnimator = null;
+		finaleReleased = false;
+		hudFixedScene = -999999;
 		CrackHouseFastFind.Reset();
 		CrackHouseMobileInput.ClearAll();
 		nextFpsPoll = 0f;
@@ -213,6 +226,11 @@ public static class CrackHouseMobilePatch
 						cam.allowHDR = false;
 						cam.allowMSAA = false;
 						cam.useOcclusionCulling = false;
+						if (cam.name == "Camera" && cam.transform.parent != null && cam.transform.parent.name == "NeilFinaleCutscene")
+						{
+							SetupFinaleGuard(cam);
+							continue;
+						}
 						if (cam.name == "CameraAboveLayer")
 						{
 							TrackExtraCamera(cam);
@@ -260,6 +278,59 @@ public static class CrackHouseMobilePatch
 		}
 		catch (System.Exception)
 		{
+		}
+	}
+
+	private static void SetupFinaleGuard(Camera cam)
+	{
+		finaleCamera = cam;
+		finaleListener = cam.GetComponent<AudioListener>();
+		finaleAnimator = cam.GetComponent<Animator>();
+		finaleReleased = false;
+		cam.enabled = false;
+		if (finaleListener != null)
+		{
+			finaleListener.enabled = false;
+		}
+	}
+
+	private static void GuardFinaleCamera()
+	{
+		if (finaleReleased)
+		{
+			return;
+		}
+		if (finaleCamera == null)
+		{
+			finaleReleased = true;
+			return;
+		}
+		if (!finaleCamera.gameObject.activeInHierarchy)
+		{
+			if (finaleCamera.enabled) finaleCamera.enabled = false;
+			if (finaleListener != null && finaleListener.enabled) finaleListener.enabled = false;
+			return;
+		}
+		bool zooming = false;
+		if (finaleAnimator != null)
+		{
+			AnimatorStateInfo state = finaleAnimator.GetCurrentAnimatorStateInfo(0);
+			zooming = state.IsName("FinaleCameraZoom");
+		}
+		if (zooming)
+		{
+			finaleCamera.enabled = true;
+			if (finaleListener != null) finaleListener.enabled = true;
+			finaleReleased = true;
+			finaleCamera = null;
+			finaleListener = null;
+			finaleAnimator = null;
+			CrackHouseCrashGuard.Note("Finale camera enabled");
+		}
+		else
+		{
+			if (finaleCamera.enabled) finaleCamera.enabled = false;
+			if (finaleListener != null && finaleListener.enabled) finaleListener.enabled = false;
 		}
 	}
 
@@ -394,8 +465,9 @@ public static class CrackHouseMobilePatch
 		{
 			nextFpsPoll = Time.unscaledTime + 1f;
 			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
-			if (Application.targetFrameRate != 60) Application.targetFrameRate = 60;
+			if (Application.targetFrameRate != 70) Application.targetFrameRate = 70;
 		}
+		GuardFinaleCamera();
 		if (Time.unscaledTime >= nextCameraGuard)
 		{
 			nextCameraGuard = Time.unscaledTime + 1f;
@@ -510,6 +582,13 @@ public static class CrackHouseMobilePatch
 			modMenuHandlerTransform = null;
 			debugToggle = null;
 		}
+		if (scene.name == "School" && hudFixedScene != scene.handle && gc.slots != null)
+		{
+			if (TryFixHud(gc))
+			{
+				hudFixedScene = scene.handle;
+			}
+		}
 		if (debugScanAttempts < 4 && (pauseMenuTransform == null || modMenuTransform == null || modMenuHandlerTransform == null))
 		{
 			debugScanAttempts++;
@@ -585,6 +664,64 @@ public static class CrackHouseMobilePatch
 				ApplyDebugState(debugToggle.isOn);
 			}
 		}
+	}
+
+	private static bool TryFixHud(GameControllerScript controller)
+	{
+		if (controller == null || controller.slots == null)
+		{
+			return false;
+		}
+		Transform root = controller.slots.transform;
+		Transform panel = root.Find("ItemSlots");
+		if (panel != null)
+		{
+			RectTransform rt = panel.GetComponent<RectTransform>();
+			if (rt != null)
+			{
+				rt.anchorMin = new Vector2(0f, 0.5f);
+				rt.anchorMax = new Vector2(0f, 0.5f);
+				rt.pivot = new Vector2(0f, 0.5f);
+				rt.anchoredPosition = new Vector2(-136f, 32.9f);
+				rt.sizeDelta = new Vector2(312f, 64f);
+			}
+			Image img = panel.GetComponent<Image>();
+			if (img != null)
+			{
+				img.color = new Color(0.06f, 0.06f, 0.06f, 0.55f);
+				img.raycastTarget = false;
+			}
+		}
+		Transform row = root.Find("Slots");
+		if (row != null)
+		{
+			for (int i = 0; i < 5; i++)
+			{
+				Transform slot = row.Find("ItemSlot" + i);
+				if (slot == null) continue;
+				RectTransform srt = slot.GetComponent<RectTransform>();
+				if (srt == null) continue;
+				srt.anchorMin = new Vector2(0f, 0.5f);
+				srt.anchorMax = new Vector2(0f, 0.5f);
+				srt.pivot = new Vector2(0f, 0.5f);
+				srt.sizeDelta = new Vector2(46f, 46f);
+				srt.anchoredPosition = new Vector2(-71.4f + i * 59.2f, 28.5f);
+			}
+		}
+		for (int i = 0; i < 5; i++)
+		{
+			Transform bg = root.Find("ItemBG" + i);
+			if (bg == null) continue;
+			RectTransform brt = bg.GetComponent<RectTransform>();
+			if (brt == null) continue;
+			brt.anchorMin = new Vector2(0f, 0.5f);
+			brt.anchorMax = new Vector2(0f, 0.5f);
+			brt.pivot = new Vector2(0f, 0.5f);
+			brt.sizeDelta = new Vector2(51f, 48f);
+			brt.anchoredPosition = new Vector2(-124.5f + i * 59.2f, 32.9f);
+		}
+		CrackHouseCrashGuard.Note("HUD normalized");
+		return true;
 	}
 
 	private static void UnlockMenuModes()

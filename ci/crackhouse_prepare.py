@@ -429,6 +429,409 @@ gp = os.path.join(SCRIPTS, 'Assembly-CSharp', 'GamepadUtil.cs')
 write_text(gp, GAMEPAD_UTIL_STUB)
 log('GamepadUtil replaced with false stub')
 
+# ------------------------------------------ startup speed + locale/Bolt/filebrowser crash guards
+asm_cs = os.path.join(SCRIPTS, 'Assembly-CSharp')
+
+def patch_script_exact(path, pairs, tag):
+    src = read_text(path)
+    if not src:
+        log('WARNING %s missing for patch' % tag)
+        return
+    orig = src
+    for old, new in pairs:
+        if old not in src:
+            log('WARNING %s pattern missing (%r)' % (tag, old[:70]))
+            continue
+        src = src.replace(old, new, 1)
+    if src != orig:
+        write_text(path, src)
+        log('patched ' + tag)
+
+# Faster splash -> warning -> save file flow on mobile.
+patch_script_exact(
+    os.path.join(asm_cs, 'StartScreen.cs'),
+    [('yield return new WaitForSeconds(4.5f);', 'yield return new WaitForSeconds(0.35f);')],
+    'StartScreen (short splash wait)')
+patch_script_exact(
+    os.path.join(asm_cs, 'SaveFileScreen.cs'),
+    [('yield return new WaitForSeconds(1.5f);', 'yield return new WaitForSeconds(0.1f);')],
+    'SaveFileScreen (short load wait)')
+
+warn_path = os.path.join(asm_cs, 'WarningScreenScript.cs')
+if os.path.isfile(warn_path):
+    write_text(warn_path, '''using UnityEngine;
+using UnityEngine.SceneManagement;
+
+public class WarningScreenScript : MonoBehaviour
+{
+    private float elapsed;
+    private bool loading;
+
+    private void Update()
+    {
+        elapsed += Time.unscaledDeltaTime;
+        if (loading)
+        {
+            return;
+        }
+        if (elapsed >= 0.6f || Input.anyKeyDown)
+        {
+            loading = true;
+            SceneManager.LoadScene("SaveFileSelection");
+        }
+    }
+}
+''')
+    log('patched WarningScreenScript (unscaled auto-continue + tap)')
+else:
+    log('WARNING WarningScreenScript.cs missing')
+
+# Bolt: missing variables (e.g. 'Bald' on fresh saves) used to throw and abort
+# the whole flow graph. Return safe defaults instead.
+bolt_path = os.path.join(SCRIPTS, 'Bolt.Core.Runtime', 'Bolt', 'VariableDeclarations.cs')
+bolt = read_text(bolt_path)
+if bolt:
+    b_start = bolt.find('public void Set(')
+    b_end = bolt.find('\t\tpublic IEnumerator<VariableDeclaration> GetEnumerator()')
+    if b_start >= 0 and b_end > b_start:
+        bolt_new = '''private static object DefaultValue(Type type)
+{
+    if (type == null || type == typeof(void))
+    {
+        return null;
+    }
+    return type.IsValueType ? Activator.CreateInstance(type) : null;
+}
+
+public void Set([InspectorVariableName(ActionDirection.Set)] string variable, object value)
+{
+    if (string.IsNullOrEmpty(variable))
+    {
+        return;
+    }
+    if (collection == null)
+    {
+        collection = new VariableDeclarationCollection();
+    }
+    if (collection.TryGetValue(variable, out var value2) && value2 != null)
+    {
+        value2.value = value;
+    }
+    else
+    {
+        collection.Add(new VariableDeclaration(variable, value));
+    }
+}
+
+public object Get([InspectorVariableName(ActionDirection.Get)] string variable)
+{
+    if (string.IsNullOrEmpty(variable) || collection == null)
+    {
+        return null;
+    }
+    if (collection.TryGetValue(variable, out var value) && value != null)
+    {
+        return value.value;
+    }
+    return null;
+}
+
+public T Get<T>([InspectorVariableName(ActionDirection.Get)] string variable)
+{
+    object value = Get(variable, typeof(T));
+    if (value == null)
+    {
+        return default(T);
+    }
+    try
+    {
+        return (T)value;
+    }
+    catch (Exception)
+    {
+        return default(T);
+    }
+}
+
+public object Get([InspectorVariableName(ActionDirection.Get)] string variable, Type expectedType)
+{
+    object raw = Get(variable);
+    if (expectedType == null)
+    {
+        return raw;
+    }
+    if (raw == null)
+    {
+        return DefaultValue(expectedType);
+    }
+    if (expectedType.IsInstanceOfType(raw))
+    {
+        return raw;
+    }
+    try
+    {
+        return ConversionUtility.Convert(raw, expectedType);
+    }
+    catch (Exception)
+    {
+        return DefaultValue(expectedType);
+    }
+}
+
+public void Clear()
+{
+    if (collection != null)
+    {
+        collection.Clear();
+    }
+}
+
+public bool IsDefined([InspectorVariableName(ActionDirection.Any)] string variable)
+{
+    return !string.IsNullOrEmpty(variable) && collection != null && collection.Contains(variable);
+}
+
+public VariableDeclaration GetDeclaration(string variable)
+{
+    if (!string.IsNullOrEmpty(variable) && collection != null && collection.TryGetValue(variable, out var value))
+    {
+        return value;
+    }
+    return null;
+}
+
+'''
+        bolt = bolt[:b_start] + bolt_new + bolt[b_end:]
+        write_text(bolt_path, bolt)
+        log('patched Bolt VariableDeclarations (safe missing variables)')
+    else:
+        log('WARNING Bolt VariableDeclarations pattern missing')
+else:
+    log('WARNING Bolt VariableDeclarations.cs missing')
+
+# Unity Localization: missing settings/database/entries used to NRE in
+# HandleLocaleChange/RefreshString and spam the main menu every frame.
+loc_path = os.path.join(SCRIPTS, 'Unity.Localization', 'UnityEngine', 'Localization', 'LocalizedString.cs')
+loc = read_text(loc_path)
+if loc:
+    l_tags = ('public event ChangeHandler StringChanged', '\t\tpublic AsyncOperationHandle<string> GetLocalizedString()')
+    if all(t in loc for t in l_tags):
+        a = loc.index(l_tags[0])
+        b = loc.index(l_tags[1])
+        loc_new_events = '''public event ChangeHandler StringChanged
+{
+    add
+    {
+        if (value == null)
+        {
+            throw new ArgumentNullException();
+        }
+        bool num = m_ChangeHandler == null;
+        m_ChangeHandler = (ChangeHandler)Delegate.Combine(m_ChangeHandler, value);
+        if (num)
+        {
+            try
+            {
+                if (LocalizationSettings.HasSettings)
+                {
+                    LocalizationSettings.SelectedLocaleChanged += HandleLocaleChange;
+                    ForceUpdate();
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+        else if (CurrentLoadingOperation.HasValue && CurrentLoadingOperation.Value.IsDone)
+        {
+            try
+            {
+                value(m_CurrentStringChangedValue);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+    remove
+    {
+        if (value == null)
+        {
+            throw new ArgumentNullException();
+        }
+        m_ChangeHandler = (ChangeHandler)Delegate.Remove(m_ChangeHandler, value);
+        if (m_ChangeHandler == null)
+        {
+            try
+            {
+                if (LocalizationSettings.HasSettings)
+                {
+                    LocalizationSettings.SelectedLocaleChanged -= HandleLocaleChange;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            ClearLoadingOperation();
+        }
+    }
+}
+
+public bool RefreshString()
+{
+    if (m_ChangeHandler == null)
+    {
+        return false;
+    }
+    if (!m_CurrentLoadingOperation.HasValue || !m_CurrentLoadingOperation.Value.IsDone)
+    {
+        return false;
+    }
+    try
+    {
+        if (!LocalizationSettings.HasSettings || LocalizationSettings.StringDatabase == null)
+        {
+            return false;
+        }
+        string currentStringChangedValue;
+        if (m_CurrentLoadingOperation.Value.Result.Entry != null)
+        {
+            currentStringChangedValue = LocalizationSettings.StringDatabase.GetLocalizedStringProcessTableEntry(m_CurrentLoadingOperation.Value, base.TableEntryReference, LocalizationSettings.SelectedLocale, Arguments).Result;
+        }
+        else
+        {
+            StringTable table = m_CurrentLoadingOperation.Value.Result.Table;
+            currentStringChangedValue = LocalizationSettings.StringDatabase.ProcessUntranslatedText(base.TableEntryReference.ResolveKeyName(table != null ? table.SharedData : null));
+        }
+        m_CurrentStringChangedValue = currentStringChangedValue;
+        m_ChangeHandler(m_CurrentStringChangedValue);
+        return true;
+    }
+    catch (Exception)
+    {
+        return false;
+    }
+}
+
+'''
+        loc = loc[:a] + loc_new_events + loc[b:]
+    else:
+        log('WARNING LocalizedString events/RefreshString markers missing')
+    l2_start = loc.find('private void HandleLocaleChange(Locale _)')
+    l2_end = loc.find('\t\tprivate void ClearLoadingOperation()')
+    if l2_start >= 0 and l2_end > l2_start:
+        loc_new_handlers = '''private void HandleLocaleChange(Locale _)
+{
+    m_CurrentStringChangedValue = null;
+    ClearLoadingOperation();
+    if (base.IsEmpty)
+    {
+        return;
+    }
+    try
+    {
+        if (!LocalizationSettings.HasSettings || LocalizationSettings.StringDatabase == null)
+        {
+            return;
+        }
+        AsyncOperationHandle<LocalizedDatabase<StringTable, StringTableEntry>.TableEntryResult> handle = LocalizationSettings.StringDatabase.GetTableEntryAsync(base.TableReference, base.TableEntryReference);
+        CurrentLoadingOperation = handle;
+        if (handle.IsDone)
+        {
+            AutomaticLoadingCompleted(handle);
+            return;
+        }
+        handle.Completed += AutomaticLoadingCompleted;
+    }
+    catch (Exception)
+    {
+        CurrentLoadingOperation = null;
+    }
+}
+
+private void AutomaticLoadingCompleted(AsyncOperationHandle<LocalizedDatabase<StringTable, StringTableEntry>.TableEntryResult> loadOperation)
+{
+    try
+    {
+        if (loadOperation.Status != AsyncOperationStatus.Succeeded)
+        {
+            CurrentLoadingOperation = null;
+        }
+        else
+        {
+            RefreshString();
+        }
+    }
+    catch (Exception)
+    {
+        CurrentLoadingOperation = null;
+    }
+}
+
+'''
+        loc = loc[:l2_start] + loc_new_handlers + loc[l2_end:]
+    else:
+        log('WARNING LocalizedString HandleLocaleChange markers missing')
+    write_text(loc_path, loc)
+    log('patched LocalizedString (safe null/settings/database guards)')
+else:
+    log('WARNING LocalizedString.cs missing')
+
+# SimpleFileBrowser: fallback UISkin created at runtime has null m_filetypeIcons.
+skin_path = os.path.join(SCRIPTS, 'SimpleFileBrowser.Runtime', 'SimpleFileBrowser', 'UISkin.cs')
+skin = read_text(skin_path)
+if skin:
+    s_start = skin.index('\t\tprivate void InitializeFiletypeIcons()') if '\t\tprivate void InitializeFiletypeIcons()' in skin else -1
+    s_end = skin.find('\t}\n}', s_start) if s_start >= 0 else -1
+    if s_start >= 0 and s_end > s_start:
+        skin_new = '''private void InitializeFiletypeIcons()
+{
+    initializedFiletypeIcons = true;
+    if (filetypeToIcon == null)
+    {
+        filetypeToIcon = new Dictionary<string, Sprite>(128);
+    }
+    else
+    {
+        filetypeToIcon.Clear();
+    }
+    m_allIconExtensionsHaveSingleSuffix = true;
+    if (m_filetypeIcons == null)
+    {
+        m_filetypeIcons = new FiletypeIcon[0];
+    }
+    for (int i = 0; i < m_filetypeIcons.Length; i++)
+    {
+        string ext = m_filetypeIcons[i].extension;
+        if (string.IsNullOrEmpty(ext))
+        {
+            continue;
+        }
+        ext = ext.ToLowerInvariant();
+        if (ext[0] != '.')
+        {
+            ext = "." + ext;
+        }
+        m_filetypeIcons[i].extension = ext;
+        filetypeToIcon[ext] = m_filetypeIcons[i].icon;
+        m_allIconExtensionsHaveSingleSuffix &= ext.LastIndexOf('.') == 0;
+    }
+}
+'''
+        skin = skin[:s_start] + skin_new + skin[s_end:]
+    else:
+        log('WARNING UISkin InitializeFiletypeIcons markers missing')
+    old_loop = 'if (fileInfo.Extension.EndsWith(m_filetypeIcons[i].extension, StringComparison.Ordinal))'
+    new_loop = 'if (!string.IsNullOrEmpty(m_filetypeIcons[i].extension) && !string.IsNullOrEmpty(fileInfo.Extension) && fileInfo.Extension.EndsWith(m_filetypeIcons[i].extension, StringComparison.Ordinal))'
+    if old_loop in skin:
+        skin = skin.replace(old_loop, new_loop, 1)
+    else:
+        log('WARNING UISkin GetIconForFileEntry loop not found')
+    write_text(skin_path, skin)
+    log('patched UISkin (null filetype icons + empty extensions)')
+else:
+    log('WARNING UISkin.cs missing')
+
 # ------------------------------------------ legacy Input -> bridge rewrite
 input_rewrites = 0
 input_files = 0
@@ -461,15 +864,15 @@ for p in iter_files(asm_cs, {'.cs'}):
 log('camera-pixel center raycasts: %d in %d files' % (center_hits, center_files))
 
 # SettingsManager: no PC resolution switching on Android + cap render distance,
-# and force 60 FPS (VSync off) regardless of the saved options.
+# and force 70 FPS (VSync off) regardless of the saved options.
 sm_path = os.path.join(asm_cs, 'SettingsManager.cs')
 sm = read_text(sm_path)
 if sm:
     sm2 = sm.replace('RenderDistance = PlayerPrefs.GetFloat("RenderDistance");',
                      'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 500f);')
-    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 60;')
-    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 60;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
-    new_vsync = "\t\t// Android port: forced 60 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 60;\n\t\tQualitySettings.vSyncCount = 0;"
+    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 70;')
+    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 70;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
+    new_vsync = "\t\t// Android port: forced 70 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 70;\n\t\tQualitySettings.vSyncCount = 0;"
     if old_vsync in sm2:
         sm2 = sm2.replace(old_vsync, new_vsync)
     else:
@@ -489,27 +892,27 @@ if sm:
         sm2 = sm2.replace(old_res, "\tpublic void UpdateResolution()\n\t{\n\t\t// Android port: stay at native resolution.\n\t}")
     if sm2 != sm:
         write_text(sm_path, sm2)
-        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 60 fps)')
+        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 70 fps)')
     else:
         log('WARNING SettingsManager mobile patch matched nothing')
 
-# FPSupdate sets targetFrameRate from PlayerPrefs every frame -> force 60.
+# FPSupdate sets targetFrameRate from PlayerPrefs every frame -> force 70.
 fps_path = os.path.join(asm_cs, 'FPSupdate.cs')
 fps = read_text(fps_path)
 if fps and 'Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");' in fps:
     fps2 = fps.replace('Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");',
-                       'Application.targetFrameRate = 60;\n\t\tQualitySettings.vSyncCount = 0;')
+                       'Application.targetFrameRate = 70;\n\t\tQualitySettings.vSyncCount = 0;')
     write_text(fps_path, fps2)
-    log('patched FPSupdate (forced 60 fps, vsync off)')
+    log('patched FPSupdate (forced 70 fps, vsync off)')
 else:
     log('WARNING FPSupdate patch matched nothing')
 
-# DebugScript optional frame limiter -> never below 60.
+# DebugScript optional frame limiter -> never below 70.
 dbg_path = os.path.join(asm_cs, 'DebugScript.cs')
 dbg = read_text(dbg_path)
 if dbg and 'Application.targetFrameRate = framerate;' in dbg:
-    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 60;'))
-    log('patched DebugScript (forced 60 fps)')
+    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 70;'))
+    log('patched DebugScript (forced 70 fps)')
 
 # LoadingScreen: null-safe Update, route loads through direct async helper.
 ls_path = os.path.join(asm_cs, 'LoadingScreen.cs')
