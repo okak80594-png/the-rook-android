@@ -34,6 +34,9 @@ public static class CrackHouseMobilePatch
 
 	private static bool refreshRequested;
 	private static float nextFpsPoll;
+	private static float nextCameraGuard;
+	private static bool unusedUnloadDone;
+	private static float unusedUnloadAt;
 
 	// Background preload of the School scene while the main menu is open.
 	private static AsyncOperation preloadOp;
@@ -318,6 +321,9 @@ public static class CrackHouseMobilePatch
 		nextMenuPoll = 0f;
 		menuModesUnlocked = false;
 		CrackHouseMobileInput.ClearAll();
+		nextCameraGuard = 0f;
+		unusedUnloadDone = false;
+		unusedUnloadAt = Time.unscaledTime + 2f;
 	}
 
 	private static void EnsureRunner()
@@ -352,7 +358,7 @@ public static class CrackHouseMobilePatch
 				MonoBehaviour mb = behaviours[i];
 				if (mb == null) continue;
 				string tn = mb.GetType().Name;
-				if (tn == "PostProcessLayer" && mb.enabled)
+				if ((tn == "PostProcessLayer" || tn == "CameraFOVFollower") && mb.enabled)
 				{
 					mb.enabled = false;
 				}
@@ -365,6 +371,22 @@ public static class CrackHouseMobilePatch
 				cam.allowHDR = false;
 				cam.allowMSAA = false;
 				cam.useOcclusionCulling = false;
+				if (cam.name == "CameraAboveLayer")
+				{
+					KillExtraCamera(cam);
+				}
+			}
+			// Also kill CameraAboveLayer copies sitting on inactive objects so they
+			// never wake up later with their FOV follower / extra pass.
+			Scene activeSc = SceneManager.GetActiveScene();
+			Camera[] allCams = Resources.FindObjectsOfTypeAll<Camera>();
+			for (int i = 0; i < allCams.Length; i++)
+			{
+				Camera cam = allCams[i];
+				if (cam != null && cam.name == "CameraAboveLayer" && cam.gameObject.scene == activeSc)
+				{
+					KillExtraCamera(cam);
+				}
 			}
 			Light[] lights = Object.FindObjectsOfType<Light>();
 			for (int i = 0; i < lights.Length; i++)
@@ -389,6 +411,42 @@ public static class CrackHouseMobilePatch
 					{
 						lb[i].enabled = false;
 					}
+				}
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+	}
+
+	private static void KillExtraCamera(Camera cam)
+	{
+		if (cam == null) return;
+		if (cam.enabled) cam.enabled = false;
+		MonoBehaviour[] comps = cam.GetComponents<MonoBehaviour>();
+		for (int i = 0; i < comps.Length; i++)
+		{
+			MonoBehaviour mb = comps[i];
+			if (mb == null || !mb.enabled) continue;
+			string tn = mb.GetType().Name;
+			if (tn == "CameraFOVFollower" || tn == "PostProcessLayer" || tn == "PostProcessVolume")
+			{
+				mb.enabled = false;
+			}
+		}
+	}
+
+	private static void GuardExtraCameras()
+	{
+		try
+		{
+			Camera[] cams = Object.FindObjectsOfType<Camera>();
+			for (int i = 0; i < cams.Length; i++)
+			{
+				Camera cam = cams[i];
+				if (cam != null && cam.name == "CameraAboveLayer")
+				{
+					KillExtraCamera(cam);
 				}
 			}
 		}
@@ -478,6 +536,19 @@ public static class CrackHouseMobilePatch
 			nextFpsPoll = Time.unscaledTime + 1f;
 			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
 			if (Application.targetFrameRate != 90) Application.targetFrameRate = 90;
+		}
+		if (Time.unscaledTime >= nextCameraGuard)
+		{
+			nextCameraGuard = Time.unscaledTime + 0.5f;
+			GuardExtraCameras();
+		}
+		if (!unusedUnloadDone && Time.unscaledTime >= unusedUnloadAt)
+		{
+			if (SceneManager.GetActiveScene().name != "MainMenu")
+			{
+				unusedUnloadDone = true;
+				try { Resources.UnloadUnusedAssets(); } catch (System.Exception) { }
+			}
 		}
 		UpdatePreload();
 		if (!eventSystemFixed)

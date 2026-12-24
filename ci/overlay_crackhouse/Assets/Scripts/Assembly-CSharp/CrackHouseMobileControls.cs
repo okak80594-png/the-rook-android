@@ -211,10 +211,10 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 
 		// Big white circle buttons, spaced so the rings never touch.
 		// CF2-Rig scales by height (480 units tall), so spacing is in those units.
-		SetCf2Button(useTb, 132f, -76f, 236f);
-		SetCf2Button(interactTb, 132f, -76f, 86f);
-		SetCf2Button(runTb, 132f, -226f, 86f);
-		SetCf2Button(lookBehindTb, 132f, -376f, 86f);
+		SetCf2Button(useTb, 124f, -92f, 240f);
+		SetCf2Button(interactTb, 124f, -92f, 98f);
+		SetCf2Button(runTb, 124f, -236f, 98f);
+		SetCf2Button(lookBehindTb, 124f, -380f, 98f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 	}
@@ -242,6 +242,49 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		rt.sizeDelta = new Vector2(72f, 72f);
 		rt.anchoredPosition = new Vector2(-180f, -70f);
 		rt.localScale = new Vector3(1.05f, 1.05f, 1f);
+	}
+
+	private void ClampTouchLayout()
+	{
+		if (canvas == null) return;
+		RectTransform crt = canvas.transform as RectTransform;
+		if (crt == null) return;
+		float cw = crt.rect.width;
+		float ch = crt.rect.height;
+		if (cw < 10f || ch < 10f) return;
+		ClampButton(useTb, cw, ch, 10f, false);
+		ClampButton(interactTb, cw, ch, 10f, false);
+		ClampButton(runTb, cw, ch, 10f, false);
+		ClampButton(lookBehindTb, cw, ch, 10f, false);
+		ClampButton(pauseTb, cw, ch, 10f, true);
+	}
+
+	private static void ClampButton(TouchButton tb, float cw, float ch, float margin, bool top)
+	{
+		if (tb == null) return;
+		RectTransform rt = tb.transform as RectTransform;
+		if (rt == null) return;
+		float half = Mathf.Max(rt.sizeDelta.x, rt.sizeDelta.y) * 0.5f;
+		Vector2 p = rt.anchoredPosition;
+		float minX = -(cw - half - margin);
+		float maxX = -(half + margin);
+		if (minX > maxX) { minX = maxX = -cw * 0.5f; }
+		p.x = Mathf.Clamp(p.x, minX, maxX);
+		if (top)
+		{
+			float minY = -(ch - half - margin);
+			float maxY = -(half + margin);
+			if (minY > maxY) { minY = maxY = -ch * 0.5f; }
+			p.y = Mathf.Clamp(p.y, minY, maxY);
+		}
+		else
+		{
+			float minY = half + margin;
+			float maxY = ch - half - margin;
+			if (minY > maxY) { minY = maxY = ch * 0.5f; }
+			p.y = Mathf.Clamp(p.y, minY, maxY);
+		}
+		rt.anchoredPosition = p;
 	}
 
 	private static T GetCompInChildren<T>(Component root) where T : Component
@@ -493,6 +536,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			bool on = (Time.frameCount % 20) == 0;
 			if (playerDisplayCam.enabled != on) playerDisplayCam.enabled = on;
 		}
+		ClampTouchLayout();
 		FeedTouches();
 	}
 
@@ -637,32 +681,48 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		return false;
 	}
 
+	private static bool RectScreenContains(RectTransform rt, Vector2 screenPos, float padX, float padY)
+	{
+		if (rt == null || !rt.gameObject.activeInHierarchy) return false;
+		Canvas c = rt.GetComponentInParent<Canvas>();
+		Camera cam = (c != null && c.renderMode != RenderMode.ScreenSpaceOverlay) ? c.worldCamera : null;
+		Vector3[] corners = new Vector3[4];
+		rt.GetWorldCorners(corners);
+		float xMin = float.MaxValue;
+		float xMax = float.MinValue;
+		float yMin = float.MaxValue;
+		float yMax = float.MinValue;
+		for (int i = 0; i < 4; i++)
+		{
+			Vector2 sp = RectTransformUtility.WorldToScreenPoint(cam, corners[i]);
+			if (sp.x < xMin) xMin = sp.x;
+			if (sp.x > xMax) xMax = sp.x;
+			if (sp.y < yMin) yMin = sp.y;
+			if (sp.y > yMax) yMax = sp.y;
+		}
+		float w = xMax - xMin;
+		float h = yMax - yMin;
+		if (w <= 0.01f || h <= 0.01f) return false;
+		float px = w * padX;
+		float py = h * padY;
+		return screenPos.x >= xMin - px && screenPos.x <= xMax + px && screenPos.y >= yMin - py && screenPos.y <= yMax + py;
+	}
+
 	private int FindSlotAt(Vector2 screenPos)
 	{
-		if (gc == null || gc.itemSlot == null)
-		{
-			return -1;
-		}
-		Vector2 guiPos = new Vector2(screenPos.x, Screen.height - screenPos.y);
-		int n = Mathf.Min(gc.itemSlot.Length, 10);
+		if (gc == null) return -1;
+		Image[] icons = gc.itemSlot;
+		RawImage[] bgs = gc.itemBGS;
+		int ni = icons != null ? icons.Length : 0;
+		int nb = bgs != null ? bgs.Length : 0;
+		int n = Mathf.Min(Mathf.Max(ni, nb), 10);
 		for (int i = 0; i < n; i++)
 		{
-			Image slot = gc.itemSlot[i];
-			if (slot == null || !slot.gameObject.activeInHierarchy)
+			if (ni > 0 && i < ni && icons[i] != null && icons[i].enabled && RectScreenContains(icons[i].transform as RectTransform, screenPos, 0.12f, 0.18f))
 			{
-				continue;
+				return i;
 			}
-			RectTransform rt = slot.transform as RectTransform;
-			if (rt == null)
-			{
-				continue;
-			}
-			Rect r = GetGuiRect(rt);
-			// Generous touch area: slots are tiny on a phone screen.
-			float padX = r.width * 0.22f;
-			float padY = r.height * 0.35f;
-			r = new Rect(r.xMin - padX, r.yMin - padY, r.width + padX * 2f, r.height + padY * 2f);
-			if (r.Contains(guiPos))
+			if (nb > 0 && i < nb && bgs[i] != null && bgs[i].enabled && RectScreenContains(bgs[i].transform as RectTransform, screenPos, 0.12f, 0.18f))
 			{
 				return i;
 			}
