@@ -283,6 +283,7 @@ public static class CrackHouseMobilePatch
 				PlayerPrefs.SetFloat("RenderDistance", 500f);
 			}
 			Application.targetFrameRate = 90;
+			Application.runInBackground = true;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 			if (!refreshRequested && Screen.width > 0 && Screen.height > 0)
 			{
@@ -337,6 +338,7 @@ public static class CrackHouseMobilePatch
 		Object.DontDestroyOnLoad(go);
 		runner = go.AddComponent<CrackHouseMobileRuntimeRunner>();
 		go.AddComponent<CrackHouseMobileControls>();
+		go.AddComponent<CrackHouseKeyboardFix>();
 	}
 
 	private static void Apply()
@@ -485,7 +487,7 @@ public static class CrackHouseMobilePatch
 		}
 		Scene active = SceneManager.GetActiveScene();
 		EventSystem existing = EventSystem.current;
-		if (existing != null && existing.gameObject.scene != active)
+		if (existing != null && (existing.gameObject.scene != active || !existing.gameObject.activeInHierarchy || !existing.enabled))
 		{
 			existing = null;
 		}
@@ -494,9 +496,10 @@ public static class CrackHouseMobilePatch
 			EventSystem[] all = Resources.FindObjectsOfTypeAll<EventSystem>();
 			for (int i = 0; i < all.Length; i++)
 			{
-				if (all[i] != null && all[i].gameObject.scene == active && all[i].gameObject.scene.IsValid())
+				EventSystem es = all[i];
+				if (es != null && es.enabled && es.gameObject.activeInHierarchy && es.gameObject.scene == active && es.gameObject.scene.IsValid())
 				{
-					existing = all[i];
+					existing = es;
 					break;
 				}
 			}
@@ -551,7 +554,7 @@ public static class CrackHouseMobilePatch
 			}
 		}
 		UpdatePreload();
-		if (!eventSystemFixed)
+		if (!eventSystemFixed || EventSystem.current == null)
 		{
 			EnsureEventSystem();
 		}

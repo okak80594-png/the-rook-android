@@ -2,9 +2,56 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Android;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.Rendering;
+
+public class CrackHouseManifestPostprocessor : IPostGenerateGradleAndroidProject
+{
+    public int callbackOrder { get { return 100; } }
+
+    public void OnPostGenerateGradleAndroidProject(string basePath)
+    {
+        try
+        {
+            string[] candidates = new string[]
+            {
+                Path.Combine(basePath, "src", "main", "AndroidManifest.xml"),
+                Path.Combine(basePath, "unityLibrary", "src", "main", "AndroidManifest.xml")
+            };
+            string manifest = null;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (File.Exists(candidates[i])) { manifest = candidates[i]; break; }
+            }
+            if (manifest == null)
+            {
+                Debug.LogWarning("[CrackHouseBuild] AndroidManifest.xml not found under " + basePath);
+                return;
+            }
+            string xml = File.ReadAllText(manifest);
+            string perms =
+                "    <uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />\n" +
+                "    <uses-permission android:name=\"android.permission.READ_MEDIA_AUDIO\" />\n" +
+                "    <uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />\n";
+            if (!xml.Contains("android.permission.READ_MEDIA_AUDIO"))
+            {
+                int idx = xml.IndexOf("<application");
+                if (idx >= 0)
+                {
+                    xml = xml.Insert(idx, perms);
+                }
+            }
+            File.WriteAllText(manifest, xml);
+            Debug.Log("[CrackHouseBuild] media permissions added to " + manifest);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[CrackHouseBuild] manifest postprocess failed: " + e);
+        }
+    }
+}
 
 public static class CrackHouseBuild
 {

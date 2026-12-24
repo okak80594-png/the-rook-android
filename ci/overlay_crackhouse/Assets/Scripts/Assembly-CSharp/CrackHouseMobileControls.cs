@@ -43,6 +43,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private readonly List<int> staleTouches = new List<int>();
 	private readonly HashSet<int> slotTouches = new HashSet<int>();
 	private readonly Dictionary<int, string> uiTouches = new Dictionary<int, string>();
+	private readonly Dictionary<int, TouchButton> buttonTouches = new Dictionary<int, TouchButton>();
+	private readonly List<int> staleButtonTouches = new List<int>();
 
 	private void Awake()
 	{
@@ -57,6 +59,27 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	{
 		ReleaseTouches();
 		CrackHouseMobileInput.ClearAll();
+	}
+
+	private void OnApplicationPause(bool paused)
+	{
+		if (paused) SuspendInput();
+	}
+
+	private void OnApplicationFocus(bool hasFocus)
+	{
+		if (!hasFocus) SuspendInput();
+	}
+
+	private void SuspendInput()
+	{
+		ReleaseTouches();
+		CrackHouseMobileInput.ClearAll();
+		directRun = false;
+		directInteract = false;
+		directUse = false;
+		directPause = false;
+		directLook = false;
 	}
 
 	private void ReleaseTouches()
@@ -76,6 +99,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		activeTouches.Clear();
 		slotTouches.Clear();
 		uiTouches.Clear();
+		buttonTouches.Clear();
+		directRun = false;
+		directInteract = false;
+		directUse = false;
+		directPause = false;
+		directLook = false;
 	}
 
 	private void BuildRig()
@@ -784,15 +813,60 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		for (int i = 0; i < tc; i++)
 		{
 			Touch t = Input.GetTouch(i);
-			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
-			if (t.phase == TouchPhase.Began && TouchInButton(runTb, t.position))
+			int id = t.fingerId;
+			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
 			{
-				directRun = !directRun;
+				buttonTouches.Remove(id);
+				continue;
 			}
-			if (TouchInButton(interactTb, t.position)) directInteract = true;
-			if (TouchInButton(useTb, t.position)) directUse = true;
-			if (TouchInButton(pauseTb, t.position)) directPause = true;
-			if (TouchInButton(lookBehindTb, t.position)) directLook = true;
+			TouchButton owned;
+			if (buttonTouches.TryGetValue(id, out owned))
+			{
+				if (owned == null)
+				{
+					buttonTouches.Remove(id);
+					continue;
+				}
+				if (owned == interactTb) directInteract = true;
+				else if (owned == useTb) directUse = true;
+				else if (owned == pauseTb) directPause = true;
+				else if (owned == lookBehindTb) directLook = true;
+				continue;
+			}
+			// Only a finger that STARTS on a button may press it. A look/joystick
+			// finger sliding across buttons must never trigger them.
+			if (t.phase != TouchPhase.Began) continue;
+			if (slotTouches.Contains(id) || uiTouches.ContainsKey(id)) continue;
+			TouchButton hit = null;
+			if (TouchInButton(runTb, t.position)) hit = runTb;
+			else if (TouchInButton(interactTb, t.position)) hit = interactTb;
+			else if (TouchInButton(useTb, t.position)) hit = useTb;
+			else if (TouchInButton(pauseTb, t.position)) hit = pauseTb;
+			else if (TouchInButton(lookBehindTb, t.position)) hit = lookBehindTb;
+			if (hit != null)
+			{
+				buttonTouches[id] = hit;
+				if (hit == runTb) directRun = !directRun;
+				else if (hit == interactTb) directInteract = true;
+				else if (hit == useTb) directUse = true;
+				else if (hit == pauseTb) directPause = true;
+				else if (hit == lookBehindTb) directLook = true;
+			}
+		}
+		if (buttonTouches.Count > 0)
+		{
+			staleButtonTouches.Clear();
+			foreach (KeyValuePair<int, TouchButton> kv in buttonTouches)
+			{
+				if (!TouchIdAlive(kv.Key, tc))
+				{
+					staleButtonTouches.Add(kv.Key);
+				}
+			}
+			for (int i = 0; i < staleButtonTouches.Count; i++)
+			{
+				buttonTouches.Remove(staleButtonTouches[i]);
+			}
 		}
 
 		bool run = directRun || (runTb != null && runTb.Toggled());

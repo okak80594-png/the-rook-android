@@ -690,9 +690,10 @@ ps_path = os.path.join(PROJ, 'ProjectSettings', 'ProjectSettings.asset')
 ps = read_text(ps_path)
 nps = re.sub(r'(?m)^  defaultCursor: .*$', '  defaultCursor: {fileID: 0}', ps)
 nps = re.sub(r'(?m)^  m_SplashScreenDrawMode: .*$', '  m_SplashScreenDrawMode: 1', nps)
+nps = re.sub(r'(?m)^  runInBackground: \d+', '  runInBackground: 1', nps)
 if nps != ps:
     write_text(ps_path, nps)
-    log('patched ProjectSettings (cursor + splash draw mode)')
+    log('patched ProjectSettings (cursor + splash draw mode + runInBackground)')
 else:
     log('WARNING ProjectSettings post-patch matched nothing')
 
@@ -721,6 +722,56 @@ editor_dir = os.path.join(ASSETS, 'Editor')
 os.makedirs(editor_dir, exist_ok=True)
 shutil.copyfile(os.path.join(HERE, 'CrackHouseBuild.cs'), os.path.join(editor_dir, 'CrackHouseBuild.cs'))
 log('copied CrackHouseBuild.cs -> Assets/Editor/CrackHouseBuild.cs')
+
+# ------------------------------------------------ SimpleFileBrowser fixes
+fb_path = os.path.join(SCRIPTS, 'SimpleFileBrowser.Runtime', 'SimpleFileBrowser', 'FileBrowser.cs')
+fb = read_text(fb_path)
+if fb:
+    f2 = fb.replace(
+        "\t\t\tdefaultInitialPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);\n",
+        "\t\t\tdefaultInitialPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);\n"
+        "\t\t\tif (string.IsNullOrEmpty(defaultInitialPath) || !Directory.Exists(defaultInitialPath)) defaultInitialPath = \"/storage/emulated/0\";\n"
+        "\t\t\tif (string.IsNullOrEmpty(defaultInitialPath) || !Directory.Exists(defaultInitialPath)) defaultInitialPath = Application.persistentDataPath;\n",
+        1)
+    old_awake = ("\t\t\twindow.Initialize(this);\n"
+                 "\t\t\tlistView.SetAdapter(this);\n"
+                 "\t\t\tm_skinVersion = m_skin.Version;\n"
+                 "\t\t\tRefreshSkin();\n")
+    new_awake = ("\t\t\tif (m_skin == null)\n"
+                 "\t\t\t{\n"
+                 "\t\t\t\tm_skin = ScriptableObject.CreateInstance<UISkin>();\n"
+                 "\t\t\t\tFont skinFont = null;\n"
+                 "\t\t\t\ttry { skinFont = Resources.GetBuiltinResource<Font>(\"LegacyRuntime.ttf\"); } catch (Exception) { }\n"
+                 "\t\t\t\tif (skinFont == null)\n"
+                 "\t\t\t\t{\n"
+                 "\t\t\t\t\ttry { skinFont = Font.CreateDynamicFontFromOSFont(\"Roboto\", 16); } catch (Exception) { }\n"
+                 "\t\t\t\t}\n"
+                 "\t\t\t\tif (skinFont != null) m_skin.Font = skinFont;\n"
+                 "\t\t\t\tm_skin.FontSize = 18;\n"
+                 "\t\t\t}\n"
+                 "\t\t\twindow.Initialize(this);\n"
+                 "\t\t\tlistView.SetAdapter(this);\n"
+                 "\t\t\tm_skinVersion = m_skin.Version;\n"
+                 "\t\t\tRefreshSkin();\n")
+    if old_awake in f2:
+        f2 = f2.replace(old_awake, new_awake, 1)
+        log('patched SimpleFileBrowser.FileBrowser Awake (skin fallback)')
+    else:
+        log('WARNING FileBrowser Awake pattern not found')
+    if f2 != fb:
+        write_text(fb_path, f2)
+        log('patched SimpleFileBrowser.FileBrowser default path')
+    else:
+        log('WARNING FileBrowser default path pattern not found')
+else:
+    log('WARNING FileBrowser.cs missing')
+fb_prefab = os.path.join(ASSETS, 'Resources', 'SimpleFileBrowserCanvas.prefab')
+if os.path.isfile(fb_prefab):
+    fp = read_text(fb_prefab)
+    fp2 = fp.replace('m_skin: {fileID: 11400000, guid: 36171671a8cdc614889a2df9479726e3, type: 2}', 'm_skin: {fileID: 0}')
+    if fp2 != fp:
+        write_text(fb_prefab, fp2)
+        log('patched SimpleFileBrowserCanvas prefab (cleared missing UISkin ref)')
 
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_crackhouse')
