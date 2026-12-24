@@ -36,19 +36,9 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private float nextVisibilityPoll;
 	private GameControllerScript gc;
 	private PlayerMovementScript pm;
-	private GameControllerScript scaledGc;
 	private Camera minimapCam;
 	private Camera playerDisplayCam;
-	private RenderTexture worldRT;
-	private RawImage worldImage;
-	private Canvas worldCanvas;
-	private int worldRTW;
-	private int worldRTH;
-	private float nextCameraScan;
 	private int minimapFrames;
-	private float sceneLoadedAt;
-	private bool uiScaledForScene;
-	private bool unusedUnloadDone;
 	private readonly HashSet<int> activeTouches = new HashSet<int>();
 	private readonly List<int> staleTouches = new List<int>();
 	private readonly HashSet<int> slotTouches = new HashSet<int>();
@@ -57,7 +47,6 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private void Awake()
 	{
 		BuildRig();
-		SetupWorldDisplay();
 		if (rigGo != null)
 		{
 			rigGo.SetActive(false);
@@ -222,10 +211,10 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 
 		// Big white circle buttons, spaced so the rings never touch.
 		// CF2-Rig scales by height (480 units tall), so spacing is in those units.
-		SetCf2Button(useTb, 116f, -78f, 214f);
-		SetCf2Button(interactTb, 116f, -78f, 82f);
-		SetCf2Button(runTb, 116f, -210f, 82f);
-		SetCf2Button(lookBehindTb, 116f, -342f, 82f);
+		SetCf2Button(useTb, 132f, -76f, 236f);
+		SetCf2Button(interactTb, 132f, -76f, 86f);
+		SetCf2Button(runTb, 132f, -226f, 86f);
+		SetCf2Button(lookBehindTb, 132f, -376f, 86f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 	}
@@ -253,110 +242,6 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		rt.sizeDelta = new Vector2(72f, 72f);
 		rt.anchoredPosition = new Vector2(-180f, -70f);
 		rt.localScale = new Vector3(1.05f, 1.05f, 1f);
-	}
-
-	private void SetupWorldDisplay()
-	{
-		if (worldCanvas != null) return;
-		GameObject cgo = new GameObject("CrackHouseWorldCanvas");
-		cgo.transform.SetParent(transform, false);
-		worldCanvas = cgo.AddComponent<Canvas>();
-		worldCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-		worldCanvas.sortingOrder = -1000;
-		worldCanvas.pixelPerfect = false;
-		GameObject igo = new GameObject("WorldView");
-		igo.transform.SetParent(cgo.transform, false);
-		worldImage = igo.AddComponent<RawImage>();
-		worldImage.raycastTarget = false;
-		worldImage.color = Color.white;
-		RectTransform rt = igo.GetComponent<RectTransform>();
-		rt.anchorMin = Vector2.zero;
-		rt.anchorMax = Vector2.one;
-		rt.offsetMin = Vector2.zero;
-		rt.offsetMax = Vector2.zero;
-		worldImage.enabled = false;
-	}
-
-	private void EnsureWorldRT()
-	{
-		int sw = Screen.width;
-		int sh = Screen.height;
-		if (sw <= 0 || sh <= 0) return;
-		// Native resolution: textures stay sharp; other optimizations do the work.
-		int w = Mathf.Max(320, sw);
-		int h = Mathf.Max(180, sh);
-		if (worldRT != null && (w != worldRTW || h != worldRTH))
-		{
-			ReleaseWorldRTCameras();
-			worldRT.Release();
-			Destroy(worldRT);
-			worldRT = null;
-			nextCameraScan = 0f;
-		}
-		if (worldRT == null)
-		{
-			worldRT = new RenderTexture(w, h, 24, RenderTextureFormat.Default);
-			worldRT.name = "CrackHouseWorldRT";
-			worldRT.filterMode = FilterMode.Bilinear;
-			worldRT.useMipMap = false;
-			worldRT.autoGenerateMips = false;
-			worldRT.antiAliasing = 1;
-			worldRT.Create();
-			worldRTW = w;
-			worldRTH = h;
-		}
-		if (worldImage != null)
-		{
-			if (worldImage.texture != worldRT) worldImage.texture = worldRT;
-			if (!worldImage.enabled) worldImage.enabled = true;
-		}
-	}
-
-	private void ReleaseWorldRTCameras()
-	{
-		Camera[] cams = Camera.allCameras;
-		for (int i = 0; i < cams.Length; i++)
-		{
-			Camera c = cams[i];
-			if (c != null && worldRT != null && c.targetTexture == worldRT)
-			{
-				c.targetTexture = null;
-			}
-		}
-	}
-
-	private void ScanWorldCameras()
-	{
-		if (Time.unscaledTime < nextCameraScan) return;
-		nextCameraScan = Time.unscaledTime + 0.2f;
-		if (worldRT == null) return;
-		Camera[] cams = Camera.allCameras;
-		for (int i = 0; i < cams.Length; i++)
-		{
-			Camera c = cams[i];
-			if (c == null) continue;
-			if (c.name == "CameraAboveLayer")
-			{
-				// Extra full-layer overlay pass; skip it on mobile.
-				if (c.enabled) c.enabled = false;
-				continue;
-			}
-			if (c == minimapCam || c == playerDisplayCam) continue;
-			if (c.targetTexture == null)
-			{
-				c.targetTexture = worldRT;
-				c.allowHDR = false;
-				c.allowMSAA = false;
-				c.useOcclusionCulling = false;
-			}
-			if (c.targetTexture == worldRT)
-			{
-				if (c.name == "Main Camera" && c.farClipPlane > 500f)
-				{
-					c.farClipPlane = 500f;
-				}
-			}
-		}
 	}
 
 	private static T GetCompInChildren<T>(Component root) where T : Component
@@ -533,19 +418,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			directPause = false;
 			directLook = false;
 			nextVisibilityPoll = 0f;
-			nextCameraScan = 0f;
 			minimapFrames = 0;
-			sceneLoadedAt = Time.unscaledTime;
-			uiScaledForScene = false;
-			unusedUnloadDone = false;
-		}
-
-		EnsureWorldRT();
-		ScanWorldCameras();
-		if (!unusedUnloadDone && Time.unscaledTime >= sceneLoadedAt + 1.5f)
-		{
-			unusedUnloadDone = true;
-			Resources.UnloadUnusedAssets();
 		}
 
 		if (Time.unscaledTime >= nextVisibilityPoll)
@@ -569,16 +442,10 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			}
 			if (gc != null)
 			{
-				if (gc != scaledGc)
-				{
-					scaledGc = gc;
-					EnlargeHud(gc);
-				}
 				minimapCam = gc.minimapCamera;
 			}
 			else
 			{
-				scaledGc = null;
 				minimapCam = null;
 			}
 			if (playerDisplayCam == null)
@@ -598,11 +465,6 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 				playerDisplayCam = null;
 			}
 			bool show = gc != null || pm != null;
-			if (!uiScaledForScene && show && Time.unscaledTime >= sceneLoadedAt + 0.35f)
-			{
-				uiScaledForScene = true;
-				ScaleSceneUi();
-			}
 			if (rigGo.activeSelf != show)
 			{
 				if (!show)
@@ -632,49 +494,6 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			if (playerDisplayCam.enabled != on) playerDisplayCam.enabled = on;
 		}
 		FeedTouches();
-	}
-
-	private void ScaleSceneUi()
-	{
-		try
-		{
-			Scene active = SceneManager.GetActiveScene();
-			Canvas[] canvases = FindObjectsOfType<Canvas>();
-			for (int i = 0; i < canvases.Length; i++)
-			{
-				Canvas cv = canvases[i];
-				if (cv == null || cv == worldCanvas || cv == canvas) continue;
-				if (!cv.gameObject.scene.IsValid() || cv.gameObject.scene != active) continue;
-				if (cv.renderMode != RenderMode.ScreenSpaceOverlay) continue;
-				if (!cv.isActiveAndEnabled || !cv.gameObject.activeInHierarchy) continue;
-				float baseScale = cv.scaleFactor;
-				if (baseScale <= 0.01f) baseScale = 1f;
-				CanvasScaler scaler = cv.GetComponent<CanvasScaler>();
-				if (scaler != null) scaler.enabled = false;
-				cv.scaleFactor = baseScale * 1.3f;
-			}
-		}
-		catch (System.Exception)
-		{
-		}
-	}
-
-	private static void EnlargeHud(GameControllerScript controller)
-	{
-		if (controller == null)
-		{
-			return;
-		}
-		if (controller.slots != null)
-		{
-			Transform t = controller.slots.transform;
-			t.localScale = t.localScale * 0.62f;
-		}
-		if (controller.basicSlots != null)
-		{
-			Transform t = controller.basicSlots.transform;
-			t.localScale = t.localScale * 0.62f;
-		}
 	}
 
 	private void FeedTouches()
