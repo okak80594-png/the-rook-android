@@ -31,6 +31,14 @@ public static class CrackHouseMobilePatch
 	private static float nextMenuPoll;
 	private static float menuUnlockUntil;
 	private static bool sceneLoadInProgress;
+	private static Transform pauseMenuTransform;
+	private static Transform modMenuTransform;
+	private static Transform modMenuHandlerTransform;
+	private static int debugSceneHandle = -999999;
+	private static int debugScanAttempts;
+	private static bool debugHandlerDisabled;
+	private static int legacyChecks;
+	private static MainMenuScript mainMenuScript;
 
 	private static float nextFpsPoll;
 	private static float nextCameraGuard;
@@ -139,6 +147,14 @@ public static class CrackHouseMobilePatch
 		debugHint = null;
 		debugListenerAttached = false;
 		debugAutoEnabled = false;
+		debugHandlerDisabled = false;
+		debugScanAttempts = 0;
+		debugSceneHandle = -999999;
+		pauseMenuTransform = null;
+		modMenuTransform = null;
+		modMenuHandlerTransform = null;
+		mainMenuScript = null;
+		legacyChecks = 0;
 		nextDebugSearch = 0f;
 		nextMenuPoll = 0f;
 		// Keep re-applying the menu unlocks for 3 seconds after the scene
@@ -179,43 +195,41 @@ public static class CrackHouseMobilePatch
 	{
 		try
 		{
-			// Post-processing stack + HDR + shadows are the heaviest mobile costs.
-			MonoBehaviour[] behaviours = Object.FindObjectsOfType<MonoBehaviour>();
-			for (int i = 0; i < behaviours.Length; i++)
-			{
-				MonoBehaviour mb = behaviours[i];
-				if (mb == null) continue;
-				string tn = mb.GetType().Name;
-				if ((tn == "PostProcessLayer" || tn == "CameraFOVFollower") && mb.enabled)
-				{
-					mb.enabled = false;
-				}
-			}
-			Camera[] cams = Object.FindObjectsOfType<Camera>();
-			for (int i = 0; i < cams.Length; i++)
-			{
-				Camera cam = cams[i];
-				if (cam == null) continue;
-				cam.allowHDR = false;
-				cam.allowMSAA = false;
-				cam.useOcclusionCulling = false;
-				if (cam.name == "CameraAboveLayer")
-				{
-					TrackExtraCamera(cam);
-					KillExtraCamera(cam);
-				}
-			}
-			// Also kill CameraAboveLayer copies sitting on inactive objects so they
-			// never wake up later with their FOV follower / extra pass.
+			// Walk the loaded scene once: no Resources.FindObjectsOfTypeAll and no
+			// all-MonoBehaviour scan on scene load.
 			Scene activeSc = SceneManager.GetActiveScene();
-			Camera[] allCams = Resources.FindObjectsOfTypeAll<Camera>();
-			for (int i = 0; i < allCams.Length; i++)
+			if (activeSc.IsValid() && activeSc.isLoaded)
 			{
-				Camera cam = allCams[i];
-				if (cam != null && cam.name == "CameraAboveLayer" && cam.gameObject.scene == activeSc)
+				GameObject[] roots = activeSc.GetRootGameObjects();
+				for (int r = 0; r < roots.Length; r++)
 				{
-					TrackExtraCamera(cam);
-					KillExtraCamera(cam);
+					GameObject root = roots[r];
+					if (root == null) continue;
+					Camera[] cams = root.GetComponentsInChildren<Camera>(true);
+					for (int i = 0; i < cams.Length; i++)
+					{
+						Camera cam = cams[i];
+						if (cam == null) continue;
+						cam.allowHDR = false;
+						cam.allowMSAA = false;
+						cam.useOcclusionCulling = false;
+						if (cam.name == "CameraAboveLayer")
+						{
+							TrackExtraCamera(cam);
+							KillExtraCamera(cam);
+						}
+						MonoBehaviour[] camComps = cam.GetComponents<MonoBehaviour>();
+						for (int j = 0; j < camComps.Length; j++)
+						{
+							MonoBehaviour mb = camComps[j];
+							if (mb == null || !mb.enabled) continue;
+							string tn = mb.GetType().Name;
+							if (tn == "PostProcessLayer" || tn == "CameraFOVFollower")
+							{
+								mb.enabled = false;
+							}
+						}
+					}
 				}
 			}
 			Light[] lights = Object.FindObjectsOfType<Light>();
@@ -298,7 +312,7 @@ public static class CrackHouseMobilePatch
 		{
 			mcRoot.SetActive(false);
 		}
-		MobileController[] mcs = Resources.FindObjectsOfTypeAll<MobileController>();
+		MobileController[] mcs = Object.FindObjectsOfType<MobileController>();
 		for (int i = 0; i < mcs.Length; i++)
 		{
 			MobileController mc = mcs[i];
@@ -402,14 +416,15 @@ public static class CrackHouseMobilePatch
 				CrackHouseCrashGuard.Note("alive " + aliveScene + " +" + heartbeatCount + "s frame=" + Time.frameCount + " fps~" + fps);
 			}
 		}
-		if (Time.unscaledTime >= nextLegacyPoll)
+		if (legacyChecks < 3 && Time.unscaledTime >= nextLegacyPoll)
 		{
 			nextLegacyPoll = Time.unscaledTime + 1f;
+			legacyChecks++;
 			DisableLegacyMobileControls();
 		}
 		if (Time.unscaledTime >= nextDebugSearch)
 		{
-			nextDebugSearch = Time.unscaledTime + 0.25f;
+			nextDebugSearch = Time.unscaledTime + 0.5f;
 			PollDebugMenu();
 		}
 		if (Time.unscaledTime <= menuUnlockUntil && Time.unscaledTime >= nextMenuPoll)
@@ -420,18 +435,55 @@ public static class CrackHouseMobilePatch
 		HandleTab();
 	}
 
-	private static Transform FindSceneTransform(string name, Scene scene)
+	private static void ScanDebugScene(Scene scene)
 	{
-		Transform[] all = Resources.FindObjectsOfTypeAll<Transform>();
-		for (int i = 0; i < all.Length; i++)
+		if (!scene.IsValid() || !scene.isLoaded)
 		{
-			Transform t = all[i];
-			if (t != null && t.name == name && t.gameObject.scene == scene && t.gameObject.scene.IsValid())
+			return;
+		}
+		GameObject[] roots = scene.GetRootGameObjects();
+		for (int i = 0; i < roots.Length; i++)
+		{
+			GameObject root = roots[i];
+			if (root != null)
 			{
-				return t;
+				ScanDebugTransform(root.transform);
 			}
 		}
-		return null;
+	}
+
+	private static void ScanDebugTransform(Transform t)
+	{
+		if (t == null)
+		{
+			return;
+		}
+		string n = t.name;
+		if (pauseMenuTransform == null && n == "PauseMenu")
+		{
+			pauseMenuTransform = t;
+		}
+		else if (modMenuTransform == null && n == "Modmenu")
+		{
+			modMenuTransform = t;
+		}
+		else if (modMenuHandlerTransform == null && n == "Mod Menu Handler")
+		{
+			modMenuHandlerTransform = t;
+		}
+		if (pauseMenuTransform != null && modMenuTransform != null && modMenuHandlerTransform != null)
+		{
+			return;
+		}
+		int count = t.childCount;
+		for (int i = 0; i < count; i++)
+		{
+			ScanDebugTransform(t.GetChild(i));
+			if (pauseMenuTransform != null && modMenuTransform != null && modMenuHandlerTransform != null)
+			{
+				return;
+			}
+		}
 	}
 
 	private static void PollDebugMenu()
@@ -443,81 +495,79 @@ public static class CrackHouseMobilePatch
 		}
 		if (gc == null)
 		{
-			gc = Object.FindObjectOfType<GameControllerScript>();
+			gc = CrackHouseFastFind.CachedGameController();
 		}
 		if (gc == null)
 		{
 			return;
 		}
-
-		if (debugToggle == null)
+		if (scene.handle != debugSceneHandle)
 		{
-			Transform pauseT = FindSceneTransform("PauseMenu", scene);
-			if (pauseT != null)
+			debugSceneHandle = scene.handle;
+			debugScanAttempts = 0;
+			pauseMenuTransform = null;
+			modMenuTransform = null;
+			modMenuHandlerTransform = null;
+			debugToggle = null;
+		}
+		if (debugScanAttempts < 4 && (pauseMenuTransform == null || modMenuTransform == null || modMenuHandlerTransform == null))
+		{
+			debugScanAttempts++;
+			ScanDebugScene(scene);
+		}
+
+		if (debugToggle == null && pauseMenuTransform != null)
+		{
+			Transform dbg = pauseMenuTransform.Find("Debug");
+			if (dbg != null)
 			{
-				Transform dbg = pauseT.Find("Debug");
-				if (dbg != null)
-				{
-					debugToggle = dbg.GetComponent<Toggle>();
-				}
-				if (dbg != null && !dbg.gameObject.activeSelf)
+				debugToggle = dbg.GetComponent<Toggle>();
+				if (!dbg.gameObject.activeSelf)
 				{
 					dbg.gameObject.SetActive(true);
 				}
-				Transform hintT = pauseT.Find("Debug hint");
-				if (hintT != null && hintT.gameObject.activeSelf)
-				{
-					hintT.gameObject.SetActive(false);
-				}
+			}
+			Transform hintT = pauseMenuTransform.Find("Debug hint");
+			if (hintT != null && hintT.gameObject.activeSelf)
+			{
+				hintT.gameObject.SetActive(false);
 			}
 		}
 
-		if (modMenuRoot == null)
+		if (modMenuRoot == null && modMenuTransform != null)
 		{
-			Transform rootT = FindSceneTransform("Modmenu", scene);
-			if (rootT != null)
-			{
-				modMenuRoot = rootT.gameObject;
-				Transform md2 = rootT.Find("DebugModeText/Mod menu 2");
-				if (md2 != null) modMenu2 = md2.gameObject;
-				Transform info = rootT.Find("DebugModeText/Info");
-				if (info != null) debugInfo = info.gameObject;
-			}
+			modMenuRoot = modMenuTransform.gameObject;
+			Transform md2 = modMenuTransform.Find("DebugModeText/Mod menu 2");
+			if (md2 != null) modMenu2 = md2.gameObject;
+			Transform info = modMenuTransform.Find("DebugModeText/Info");
+			if (info != null) debugInfo = info.gameObject;
 		}
 
 		// Disable only the original Tab/Debug-toggle Bolt FlowMachine on the
 		// "Mod Menu Handler" object; the mod menu buttons' own graphs stay alive.
-		if (!debugListenerAttached)
+		if (!debugHandlerDisabled && modMenuHandlerTransform != null)
 		{
-			GameObject handler = GameObject.Find("Mod Menu Handler");
-			if (handler == null)
+			MonoBehaviour[] comps = modMenuHandlerTransform.GetComponents<MonoBehaviour>();
+			for (int i = 0; i < comps.Length; i++)
 			{
-				Transform ht = FindSceneTransform("Mod Menu Handler", scene);
-				if (ht != null) handler = ht.gameObject;
-			}
-			if (handler != null)
-			{
-				MonoBehaviour[] comps = handler.GetComponents<MonoBehaviour>();
-				for (int i = 0; i < comps.Length; i++)
+				MonoBehaviour mb = comps[i];
+				if (mb != null && mb.GetType().Name == "FlowMachine")
 				{
-					MonoBehaviour mb = comps[i];
-					if (mb != null && mb.GetType().Name == "FlowMachine")
-					{
-						mb.enabled = false;
-					}
+					mb.enabled = false;
 				}
 			}
-			if (debugToggle != null)
-			{
-				debugToggle.onValueChanged.AddListener(OnDebugToggleChanged);
-				debugListenerAttached = true;
-			}
+			debugHandlerDisabled = true;
+		}
+		if (!debugListenerAttached && debugToggle != null)
+		{
+			debugToggle.onValueChanged.AddListener(OnDebugToggleChanged);
+			debugListenerAttached = true;
 		}
 
 		if (debugToggle != null)
 		{
 			if (!debugToggle.interactable) debugToggle.interactable = true;
-			if (debugToggle.gameObject.activeSelf) debugToggle.gameObject.SetActive(true);
+			if (!debugToggle.gameObject.activeSelf) debugToggle.gameObject.SetActive(true);
 
 			// Force the Debug toggle ON once per scene so the mod menu is ready
 			// from the start (Debug Menu unlocked on launch).
@@ -545,7 +595,8 @@ public static class CrackHouseMobilePatch
 			{
 				return;
 			}
-			MainMenuScript mms = Object.FindObjectOfType<MainMenuScript>();
+			if (mainMenuScript == null) mainMenuScript = Object.FindObjectOfType<MainMenuScript>();
+			MainMenuScript mms = mainMenuScript;
 			PlayerStats stats = CrackHouseFastFind.PlayerStats();
 			if (mms == null && stats == null)
 			{

@@ -81,7 +81,7 @@ public static class CrackHouseBuild
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "1.6";
-            PlayerSettings.Android.bundleVersionCode = 17;
+            PlayerSettings.Android.bundleVersionCode = 18;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.crackhouse");
             PlayerSettings.companyName = "OE77 Studios";
             PlayerSettings.productName = "Raldi's CrackHouse Modded";

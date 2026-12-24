@@ -39,6 +39,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private Camera minimapCam;
 	private Camera playerDisplayCam;
 	private int minimapFrames;
+	private float nextDisplayCamSearch;
 	private readonly HashSet<int> activeTouches = new HashSet<int>();
 	private readonly List<int> staleTouches = new List<int>();
 	private readonly HashSet<int> slotTouches = new HashSet<int>();
@@ -246,6 +247,31 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		SetCf2Button(lookBehindTb, 124f, -380f, 98f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
+		RefreshButtonDefaults();
+	}
+
+	private static void ConfigureStaticButton(TouchButton tb)
+	{
+		if (tb == null) return;
+		// We place these buttons ourselves; keep CF2 from re-centering/moving them.
+		tb.centerOnDirectTouch = false;
+		tb.centerOnIndirectTouch = false;
+		tb.centerWhenFollowing = false;
+		tb.stickyMode = false;
+		tb.returnToStartingPosition = false;
+		tb.fadeOutWhenReleased = false;
+		tb.startFadedOut = false;
+	}
+
+	private void RefreshButtonDefaults()
+	{
+		// StoreDefaultPos() runs in DynamicTouchControl.InvalidateHierarchy(); without
+		// this, CF2 remembers the prefab position and snaps buttons back on release.
+		if (useTb != null) useTb.InvalidateHierarchy();
+		if (interactTb != null) interactTb.InvalidateHierarchy();
+		if (runTb != null) runTb.InvalidateHierarchy();
+		if (lookBehindTb != null) lookBehindTb.InvalidateHierarchy();
+		if (pauseTb != null) pauseTb.InvalidateHierarchy();
 	}
 
 	private static void SetCf2Button(TouchButton tb, float size, float x, float y)
@@ -253,6 +279,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		if (tb == null) return;
 		RectTransform rt = tb.transform as RectTransform;
 		if (rt == null) return;
+		ConfigureStaticButton(tb);
 		rt.anchorMin = new Vector2(1f, 0f);
 		rt.anchorMax = new Vector2(1f, 0f);
 		rt.pivot = new Vector2(0.5f, 0.5f);
@@ -265,6 +292,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		if (tb == null) return;
 		RectTransform rt = tb.transform as RectTransform;
 		if (rt == null) return;
+		ConfigureStaticButton(tb);
 		rt.anchorMin = new Vector2(1f, 1f);
 		rt.anchorMax = new Vector2(1f, 1f);
 		rt.pivot = new Vector2(0.5f, 0.5f);
@@ -281,20 +309,26 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		float cw = crt.rect.width;
 		float ch = crt.rect.height;
 		if (cw < 10f || ch < 10f) return;
-		ClampButton(useTb, cw, ch, 10f, false);
-		ClampButton(interactTb, cw, ch, 10f, false);
-		ClampButton(runTb, cw, ch, 10f, false);
-		ClampButton(lookBehindTb, cw, ch, 10f, false);
-		ClampButton(pauseTb, cw, ch, 10f, true);
+		bool changed = false;
+		changed |= ClampButton(useTb, cw, ch, 10f, false);
+		changed |= ClampButton(interactTb, cw, ch, 10f, false);
+		changed |= ClampButton(runTb, cw, ch, 10f, false);
+		changed |= ClampButton(lookBehindTb, cw, ch, 10f, false);
+		changed |= ClampButton(pauseTb, cw, ch, 10f, true);
+		if (changed)
+		{
+			RefreshButtonDefaults();
+		}
 	}
 
-	private static void ClampButton(TouchButton tb, float cw, float ch, float margin, bool top)
+	private static bool ClampButton(TouchButton tb, float cw, float ch, float margin, bool top)
 	{
-		if (tb == null) return;
+		if (tb == null) return false;
 		RectTransform rt = tb.transform as RectTransform;
-		if (rt == null) return;
+		if (rt == null) return false;
 		float half = Mathf.Max(rt.sizeDelta.x, rt.sizeDelta.y) * 0.5f;
 		Vector2 p = rt.anchoredPosition;
+		Vector2 old = p;
 		float minX = -(cw - half - margin);
 		float maxX = -(half + margin);
 		if (minX > maxX) { minX = maxX = -cw * 0.5f; }
@@ -313,7 +347,9 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			if (minY > maxY) { minY = maxY = ch * 0.5f; }
 			p.y = Mathf.Clamp(p.y, minY, maxY);
 		}
+		if (p == old) return false;
 		rt.anchoredPosition = p;
+		return true;
 	}
 
 	private static T GetCompInChildren<T>(Component root) where T : Component
@@ -491,6 +527,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			directLook = false;
 			nextVisibilityPoll = 0f;
 			minimapFrames = 0;
+			playerDisplayCam = null;
+			nextDisplayCamSearch = 0f;
 		}
 
 		if (Time.unscaledTime >= nextVisibilityPoll)
@@ -524,17 +562,14 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			{
 				playerDisplayCam = null;
 			}
-			if (playerDisplayCam == null && gc != null)
+			if (playerDisplayCam == null && gc != null && Time.unscaledTime >= nextDisplayCamSearch)
 			{
-				Camera[] cams = Resources.FindObjectsOfTypeAll<Camera>();
-				for (int ci = 0; ci < cams.Length; ci++)
+				nextDisplayCamSearch = Time.unscaledTime + 1.5f;
+				GameObject dc = GameObject.Find("PlayerDisplayCamera");
+				if (dc != null && dc.scene == SceneManager.GetActiveScene())
 				{
-					Camera c = cams[ci];
-					if (c != null && c.gameObject.name == "PlayerDisplayCamera" && c.gameObject.scene == SceneManager.GetActiveScene())
-					{
-						playerDisplayCam = c;
-						break;
-					}
+					Camera c = dc.GetComponent<Camera>();
+					if (c != null) playerDisplayCam = c;
 				}
 			}
 			bool show = gc != null || pm != null;

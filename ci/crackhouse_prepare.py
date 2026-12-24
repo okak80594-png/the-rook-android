@@ -579,6 +579,115 @@ if ps:
     if oa_cnt == 0:
         log('WARNING PlayerScript ObjectasksScreen pattern missing')
 
+# ------------------------------------------ mobile native library stubs
+# The Android APK has no native FluidSynth / Discord RPC libraries. Calling any
+# of their P/Invoke methods threw DllNotFoundException from Update() every
+# frame in School, and the old crash guard rewrote PlayerPrefs + the log file
+# on every exception (20 FPS + crash). Replace the native imports with managed
+# no-ops so the public API and scene serialization stay intact.
+native_decl_re = re.compile(
+    r'\[DllImport\([^\]]*\)\]\s*\r?\n\s*public static extern\s+'
+    r'([A-Za-z0-9_.<>]+)\s+([A-Za-z0-9_]+)\s*\(([^;]*?)\);')
+
+
+def native_stub(m):
+    ret, name, params = m.group(1), m.group(2), m.group(3)
+    params = re.sub(r'\s+', ' ', params.strip())
+    body = '{}' if ret == 'void' else '{ return default(%s); }' % ret
+    return 'public static %s %s(%s) %s' % (ret, name, params, body)
+
+
+fluid_api_path = os.path.join(SCRIPTS, 'ThunkMonkey.FluidMidi.Runtime', 'FluidSynth', 'Api.cs')
+fluid_src = read_text(fluid_api_path)
+if fluid_src:
+    fluid_dst, fluid_n = native_decl_re.subn(native_stub, fluid_src)
+    if fluid_n:
+        write_text(fluid_api_path, fluid_dst)
+    left = fluid_dst.count('DllImport')
+    log('patched FluidSynth Api native stubs: %d (DllImport left=%d)' % (fluid_n, left))
+    if fluid_n == 0 or left != 0:
+        log('WARNING FluidSynth Api stub patch incomplete')
+else:
+    log('WARNING FluidSynth Api.cs missing')
+
+drpc_path = os.path.join(asm_cs, 'DiscordPresence', 'DiscordRpc.cs')
+drpc_src = read_text(drpc_path)
+if drpc_src:
+    def drpc_any(m):
+        line = m.group(0)
+        priv = 'private static extern' in line
+        ret, name, params = m.group(1), m.group(2), m.group(3)
+        params = re.sub(r'\s+', ' ', params.strip())
+        body = '{}' if ret == 'void' else '{ return default(%s); }' % ret
+        return '%s static %s %s(%s) %s' % ('private' if priv else 'public', ret, name, params, body)
+
+    drpc_re = re.compile(
+        r'\[DllImport\([^\]]*\)\]\s*\r?\n\s*(?:public|private) static extern\s+'
+        r'([A-Za-z0-9_.<>]+)\s+([A-Za-z0-9_]+)\s*\(([^;]*?)\);')
+    drpc_dst, drpc_n = drpc_re.subn(drpc_any, drpc_src)
+    if drpc_n:
+        write_text(drpc_path, drpc_dst)
+    left = drpc_dst.count('DllImport')
+    log('patched DiscordRpc native stubs: %d (DllImport left=%d)' % (drpc_n, left))
+    if drpc_n == 0 or left != 0:
+        log('WARNING DiscordRpc stub patch incomplete')
+else:
+    log('WARNING DiscordRpc.cs missing')
+
+# Stop menu labels (Hard Mode, Double Trouble, Backrooms, Cow, version...) from
+# jittering +-2 px every frame; the class stays so scene components still load.
+shake_path = os.path.join(asm_cs, 'ShakingMenuText.cs')
+if os.path.isfile(shake_path):
+    write_text(shake_path,
+               'using UnityEngine;\n\n'
+               '// Android port: the PC +-2px random menu text jitter made buttons look\n'
+               '// like they were sliding around; keep the component as a no-op.\n'
+               'public class ShakingMenuText : MonoBehaviour\n{\n}\n')
+    log('patched ShakingMenuText (jitter disabled)')
+else:
+    log('WARNING ShakingMenuText.cs missing')
+
+# Main menu ScrollRect: clamped, no inertia/elastic bounce so tapping mode
+# buttons never drags the list around; scrolling still works.
+menu_scene_path = os.path.join(ASSETS, 'Scenes', 'MainMenu.unity')
+menu_scene_src = read_text(menu_scene_path)
+if menu_scene_src:
+    parts = re.split(r'(?m)(?=^--- !u!)', menu_scene_src)
+    scroll_patched = 0
+    event_patched = 0
+    for i, part in enumerate(parts):
+        if 'm_MovementType:' in part and 'm_Inertia:' in part and '\nMonoBehaviour:' in part:
+            np = re.sub(r'(?m)^  m_MovementType: \d+(\r?)$', r'  m_MovementType: 2\1', part)
+            np = re.sub(r'(?m)^  m_Elasticity: [0-9.]+(\r?)$', r'  m_Elasticity: 0\1', np)
+            np = re.sub(r'(?m)^  m_Inertia: \d+(\r?)$', r'  m_Inertia: 0\1', np)
+            if np != part:
+                parts[i] = np
+                scroll_patched += 1
+        elif 'm_DragThreshold:' in part:
+            np = re.sub(r'(?m)^(  m_DragThreshold: )\d+(\r?)$', r'\g<1>40\g<2>', part)
+            if np != part:
+                parts[i] = np
+                event_patched += 1
+    if scroll_patched or event_patched:
+        write_text(menu_scene_path, ''.join(parts))
+    log('patched MainMenu ScrollRects clamped/no-inertia=%d EventSystem dragThreshold=%d' % (scroll_patched, event_patched))
+    if scroll_patched == 0:
+        log('WARNING MainMenu ScrollRect patch matched nothing')
+else:
+    log('WARNING MainMenu.unity missing')
+
+# Cache PlayerStats lookups in GameControllerScript (19 FindObjectOfType calls
+# run during School startup).
+gcs = read_text(gcs_path)
+if gcs:
+    psf_old = 'UnityEngine.Object.FindObjectOfType<PlayerStats>()'
+    psf_cnt = gcs.count(psf_old)
+    if psf_cnt:
+        write_text(gcs_path, gcs.replace(psf_old, 'CrackHouseFastFind.PlayerStats()'))
+    log('patched GameControllerScript PlayerStats cached finds:', psf_cnt)
+    if psf_cnt == 0:
+        log('WARNING GameControllerScript PlayerStats pattern missing')
+
 # ----------------------------- decompiler artifact cleanup (C# compile fixes)
 attr_re = re.compile(
     r'\[(?:(?:return|field|param|method):\s*)?(?:global::)?(?:System\.Runtime\.CompilerServices\.)?Nullable(?:Context)?(?:Attribute)?\([^)]*\)\]\s*'

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // Makes OnGUI/uGUI input fields (especially the TMP fields in the mod/cheat menu)
@@ -14,6 +15,7 @@ public sealed class CrackHouseKeyboardFix : MonoBehaviour
 	private readonly List<TMP_InputField> tmpFields = new List<TMP_InputField>();
 
 	private float nextRefresh;
+	private int lastRefreshScene = -999999;
 	private float nextAttempt;
 	private float forceUntil;
 	private Component forcingField;
@@ -22,9 +24,11 @@ public sealed class CrackHouseKeyboardFix : MonoBehaviour
 
 	private void Update()
 	{
-		if (Time.unscaledTime >= nextRefresh)
+		int refreshScene = SceneManager.GetActiveScene().handle;
+		if (refreshScene != lastRefreshScene || Time.unscaledTime >= nextRefresh)
 		{
-			nextRefresh = Time.unscaledTime + 1.0f;
+			lastRefreshScene = refreshScene;
+			nextRefresh = Time.unscaledTime + 5.0f;
 			RefreshFields();
 		}
 
