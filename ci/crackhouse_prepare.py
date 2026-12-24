@@ -528,6 +528,28 @@ if ls:
     else:
         log('WARNING LoadingScreen patch matched nothing')
 
+# MainMenuScript: never lock Hard Mode / Double Trouble behind storyModeWon and
+# always show Ishaan mode (mobile menu bug: Start() relocked both every load).
+mms_path = os.path.join(asm_cs, 'MainMenuScript.cs')
+mms = read_text(mms_path)
+if mms:
+    lock_re = re.compile(
+        r'\t\tif \(!Object\.FindObjectOfType<PlayerStats>\(\)\.data\.storyModeWon\)\n'
+        r'\t\t\{\n.*?\n\t\t\}\n', re.S)
+    mms2, lock_cnt = lock_re.subn('', mms, count=1)
+    ish_old = ('\t\tif (Object.FindObjectOfType<PlayerStats>().data.ishaanModeUnlocked)\n'
+               '\t\t{\n\t\t\tishaanMode.SetActive(value: true);\n\t\t}\n')
+    ish_new = '\t\tishaanMode.SetActive(value: true);\n'
+    ish_cnt = mms2.count(ish_old)
+    mms2 = mms2.replace(ish_old, ish_new)
+    if mms2 != mms:
+        write_text(mms_path, mms2)
+    log('patched MainMenuScript menu locks: removed=%d ishaanAlways=%d' % (lock_cnt, ish_cnt))
+    if lock_cnt != 1 or ish_cnt != 1:
+        log('WARNING MainMenuScript menu lock pattern mismatch: lock=%d ishaan=%d' % (lock_cnt, ish_cnt))
+else:
+    log('WARNING MainMenuScript.cs missing')
+
 # ------------------------------------------ hot per-frame FindObjectOfType patches
 gcs_path = os.path.join(asm_cs, 'GameControllerScript.cs')
 gcs = read_text(gcs_path)

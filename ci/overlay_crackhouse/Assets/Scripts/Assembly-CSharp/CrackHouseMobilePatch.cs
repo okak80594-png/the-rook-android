@@ -29,12 +29,13 @@ public static class CrackHouseMobilePatch
 	private static bool debugAutoEnabled;
 	private static float nextDebugSearch;
 	private static float nextMenuPoll;
-	private static bool menuModesUnlocked;
+	private static float menuUnlockUntil;
+	private static bool sceneLoadInProgress;
 
 	private static float nextFpsPoll;
 	private static float nextCameraGuard;
-	private static bool unusedUnloadDone;
-	private static float unusedUnloadAt;
+	private static float nextHeartbeat;
+	private static int heartbeatCount;
 
 	private static readonly List<Camera> extraCameras = new List<Camera>();
 
@@ -54,21 +55,42 @@ public static class CrackHouseMobilePatch
 
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
+		sceneLoadInProgress = false;
+		try { Application.backgroundLoadingPriority = ThreadPriority.BelowNormal; } catch (System.Exception) { }
+		CrackHouseCrashGuard.Note("OnSceneLoaded begin: " + scene.name);
 		EnsureRunner();
 		ApplyFrameRate();
 		ResetSceneState();
+		CrackHouseCrashGuard.Note("Apply start: " + scene.name);
 		Apply();
+		CrackHouseCrashGuard.Note("Apply done: " + scene.name);
 	}
 
 	// Called by LoadingScreen when a scene load is requested. Always use the
 	// normal single-scene async load; no additive preloading in the main menu.
+	// Ignore duplicate requests (double taps on slow loading screens used to
+	// start two overlapping LoadSceneAsync calls and crash).
 	public static AsyncOperation BeginSceneLoad(string sceneName)
 	{
+		if (sceneLoadInProgress)
+		{
+			return null;
+		}
+		sceneLoadInProgress = true;
+		CrackHouseCrashGuard.Note("BeginSceneLoad: " + sceneName);
+		try { Application.backgroundLoadingPriority = ThreadPriority.High; } catch (System.Exception) { }
 		return SceneManager.LoadSceneAsync(sceneName);
 	}
 
 	public static AsyncOperation BeginSceneLoadByIndex(int buildIndex)
 	{
+		if (sceneLoadInProgress)
+		{
+			return null;
+		}
+		sceneLoadInProgress = true;
+		CrackHouseCrashGuard.Note("BeginSceneLoadByIndex: " + buildIndex);
+		try { Application.backgroundLoadingPriority = ThreadPriority.High; } catch (System.Exception) { }
 		return SceneManager.LoadSceneAsync(buildIndex);
 	}
 
@@ -119,14 +141,16 @@ public static class CrackHouseMobilePatch
 		debugAutoEnabled = false;
 		nextDebugSearch = 0f;
 		nextMenuPoll = 0f;
-		menuModesUnlocked = false;
+		// Keep re-applying the menu unlocks for 3 seconds after the scene
+		// loads so MainMenuScript.Start() can never leave modes locked.
+		menuUnlockUntil = Time.unscaledTime + 3f;
 		extraCameras.Clear();
 		CrackHouseFastFind.Reset();
 		CrackHouseMobileInput.ClearAll();
 		nextFpsPoll = 0f;
 		nextCameraGuard = 0f;
-		unusedUnloadDone = false;
-		unusedUnloadAt = Time.unscaledTime + 2f;
+		heartbeatCount = 0;
+		nextHeartbeat = Time.unscaledTime + 1f;
 	}
 
 	private static void EnsureRunner()
@@ -318,10 +342,17 @@ public static class CrackHouseMobilePatch
 		if (existing == null)
 		{
 			GameObject go = new GameObject("EventSystem");
-			go.AddComponent<EventSystem>();
+			EventSystem es = go.AddComponent<EventSystem>();
+			es.pixelDragThreshold = 40;
 			go.AddComponent<StandaloneInputModule>();
 			eventSystemFixed = true;
 			return;
+		}
+		// Touch jitter while tapping menu buttons used to drag the ScrollRect
+		// list and shift the buttons around; require a longer drag to scroll.
+		if (existing.pixelDragThreshold < 40)
+		{
+			existing.pixelDragThreshold = 40;
 		}
 		MonoBehaviour[] modules = existing.GetComponents<MonoBehaviour>();
 		for (int i = 0; i < modules.Length; i++)
@@ -356,17 +387,20 @@ public static class CrackHouseMobilePatch
 			nextCameraGuard = Time.unscaledTime + 1f;
 			GuardExtraCameras();
 		}
-		if (!unusedUnloadDone && Time.unscaledTime >= unusedUnloadAt)
-		{
-			if (SceneManager.GetActiveScene().name != "MainMenu")
-			{
-				unusedUnloadDone = true;
-				try { Resources.UnloadUnusedAssets(); } catch (System.Exception) { }
-			}
-		}
 		if (!eventSystemFixed || EventSystem.current == null)
 		{
 			EnsureEventSystem();
+		}
+		if (heartbeatCount < 10 && Time.unscaledTime >= nextHeartbeat)
+		{
+			nextHeartbeat = Time.unscaledTime + 1f;
+			heartbeatCount++;
+			string aliveScene = SceneManager.GetActiveScene().name;
+			if (aliveScene != "MainMenu")
+			{
+				int fps = Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime));
+				CrackHouseCrashGuard.Note("alive " + aliveScene + " +" + heartbeatCount + "s frame=" + Time.frameCount + " fps~" + fps);
+			}
 		}
 		if (Time.unscaledTime >= nextLegacyPoll)
 		{
@@ -378,7 +412,7 @@ public static class CrackHouseMobilePatch
 			nextDebugSearch = Time.unscaledTime + 0.25f;
 			PollDebugMenu();
 		}
-		if (!menuModesUnlocked && Time.unscaledTime >= nextMenuPoll)
+		if (Time.unscaledTime <= menuUnlockUntil && Time.unscaledTime >= nextMenuPoll)
 		{
 			nextMenuPoll = Time.unscaledTime + 0.15f;
 			UnlockMenuModes();
@@ -558,10 +592,10 @@ public static class CrackHouseMobilePatch
 				{
 					mms.ishaanMode.SetActive(true);
 				}
-			}
-			if (mms != null && (stats == null || stats.data != null))
-			{
-				menuModesUnlocked = true;
+				if (mms.hardRecordText != null && !mms.hardRecordText.activeSelf)
+				{
+					mms.hardRecordText.SetActive(true);
+				}
 			}
 		}
 		catch (System.Exception)
