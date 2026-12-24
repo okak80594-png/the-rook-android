@@ -24,7 +24,7 @@ public sealed class CrackHouseKeyboardFix : MonoBehaviour
 	{
 		if (Time.unscaledTime >= nextRefresh)
 		{
-			nextRefresh = Time.unscaledTime + 0.2f;
+			nextRefresh = Time.unscaledTime + 1.0f;
 			RefreshFields();
 		}
 

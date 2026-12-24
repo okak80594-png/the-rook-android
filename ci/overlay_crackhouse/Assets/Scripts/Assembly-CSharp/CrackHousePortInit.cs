@@ -1,7 +1,7 @@
 using UnityEngine;
 
 // Runs before any scene loads: Debug Menu is unlocked from the very start,
-// 90 FPS target is pre-set so MaxFps.Start() does not overwrite it with 60.
+// 60 FPS target is pre-set before any scene scripts run.
 public static class CrackHousePortInit
 {
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -16,7 +16,7 @@ public static class CrackHousePortInit
 		}
 		PlayerPrefs.SetInt("DebugMode", 1);
 		PlayerPrefs.SetInt("FirstTime", 1);
-		PlayerPrefs.SetInt("MaxFps", 90);
+		PlayerPrefs.SetInt("MaxFps", 60);
 		// SettingsManager treats VSync==2 as on (which overrides targetFrameRate).
 		// 1 = off, so FPSupdate's MaxFps value actually sticks.
 		PlayerPrefs.SetFloat("VSync", 1f);

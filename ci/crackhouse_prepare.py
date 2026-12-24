@@ -461,15 +461,15 @@ for p in iter_files(asm_cs, {'.cs'}):
 log('camera-pixel center raycasts: %d in %d files' % (center_hits, center_files))
 
 # SettingsManager: no PC resolution switching on Android + cap render distance,
-# and force 90 FPS (VSync off) regardless of the saved options.
+# and force 60 FPS (VSync off) regardless of the saved options.
 sm_path = os.path.join(asm_cs, 'SettingsManager.cs')
 sm = read_text(sm_path)
 if sm:
     sm2 = sm.replace('RenderDistance = PlayerPrefs.GetFloat("RenderDistance");',
                      'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 500f);')
-    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 90;')
-    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 90;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
-    new_vsync = "\t\t// Android port: forced 90 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 90;\n\t\tQualitySettings.vSyncCount = 0;"
+    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 60;')
+    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 60;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
+    new_vsync = "\t\t// Android port: forced 60 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 60;\n\t\tQualitySettings.vSyncCount = 0;"
     if old_vsync in sm2:
         sm2 = sm2.replace(old_vsync, new_vsync)
     else:
@@ -489,29 +489,29 @@ if sm:
         sm2 = sm2.replace(old_res, "\tpublic void UpdateResolution()\n\t{\n\t\t// Android port: stay at native resolution.\n\t}")
     if sm2 != sm:
         write_text(sm_path, sm2)
-        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 90 fps)')
+        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 60 fps)')
     else:
         log('WARNING SettingsManager mobile patch matched nothing')
 
-# FPSupdate sets targetFrameRate from PlayerPrefs every frame -> force 90.
+# FPSupdate sets targetFrameRate from PlayerPrefs every frame -> force 60.
 fps_path = os.path.join(asm_cs, 'FPSupdate.cs')
 fps = read_text(fps_path)
 if fps and 'Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");' in fps:
     fps2 = fps.replace('Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");',
-                       'Application.targetFrameRate = 90;\n\t\tQualitySettings.vSyncCount = 0;')
+                       'Application.targetFrameRate = 60;\n\t\tQualitySettings.vSyncCount = 0;')
     write_text(fps_path, fps2)
-    log('patched FPSupdate (forced 90 fps, vsync off)')
+    log('patched FPSupdate (forced 60 fps, vsync off)')
 else:
     log('WARNING FPSupdate patch matched nothing')
 
-# DebugScript optional frame limiter -> never below 90.
+# DebugScript optional frame limiter -> never below 60.
 dbg_path = os.path.join(asm_cs, 'DebugScript.cs')
 dbg = read_text(dbg_path)
 if dbg and 'Application.targetFrameRate = framerate;' in dbg:
-    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 90;'))
-    log('patched DebugScript (forced 90 fps)')
+    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 60;'))
+    log('patched DebugScript (forced 60 fps)')
 
-# LoadingScreen: null-safe Update, route loads through preload-aware helper.
+# LoadingScreen: null-safe Update, route loads through direct async helper.
 ls_path = os.path.join(asm_cs, 'LoadingScreen.cs')
 ls = read_text(ls_path)
 if ls:
@@ -524,9 +524,38 @@ if ls:
     ls2 = ls2.replace('if (!operation.isDone)', 'if (operation != null && !operation.isDone)')
     if ls2 != ls:
         write_text(ls_path, ls2)
-        log('patched LoadingScreen (preload-aware load + null-safe progress)')
+        log('patched LoadingScreen (direct async load + null-safe progress)')
     else:
         log('WARNING LoadingScreen patch matched nothing')
+
+# ------------------------------------------ hot per-frame FindObjectOfType patches
+gcs_path = os.path.join(asm_cs, 'GameControllerScript.cs')
+gcs = read_text(gcs_path)
+if gcs:
+    neil_old = 'UnityEngine.Object.FindObjectOfType<NeilScript>()'
+    neil_cnt = gcs.count(neil_old)
+    g2 = gcs.replace(neil_old, 'CrackHouseFastFind.Neil()')
+    dlg_old = '!UnityEngine.Object.FindObjectOfType<DialogueManager>().InDialogue'
+    dlg_new = '!CrackHouseFastFind.InDialogue()'
+    dlg_cnt = g2.count(dlg_old)
+    g2 = g2.replace(dlg_old, dlg_new)
+    if g2 != gcs:
+        write_text(gcs_path, g2)
+        log('patched GameControllerScript cached finds: neil=%d dialogue=%d' % (neil_cnt, dlg_cnt))
+    if neil_cnt == 0 or dlg_cnt == 0:
+        log('WARNING GameControllerScript hot find pattern missing: neil=%d dialogue=%d' % (neil_cnt, dlg_cnt))
+
+ps_path = os.path.join(asm_cs, 'PlayerScript.cs')
+ps = read_text(ps_path)
+if ps:
+    oa_old = '!Object.FindObjectOfType<ObjectasksScreen>().inmenu'
+    oa_new = '!CrackHouseFastFind.InObjectasksMenu()'
+    oa_cnt = ps.count(oa_old)
+    if oa_cnt:
+        write_text(ps_path, ps.replace(oa_old, oa_new))
+    log('patched PlayerScript ObjectasksScreen cached finds:', oa_cnt)
+    if oa_cnt == 0:
+        log('WARNING PlayerScript ObjectasksScreen pattern missing')
 
 # ----------------------------- decompiler artifact cleanup (C# compile fixes)
 attr_re = re.compile(
@@ -691,11 +720,22 @@ ps = read_text(ps_path)
 nps = re.sub(r'(?m)^  defaultCursor: .*$', '  defaultCursor: {fileID: 0}', ps)
 nps = re.sub(r'(?m)^  m_SplashScreenDrawMode: .*$', '  m_SplashScreenDrawMode: 1', nps)
 nps = re.sub(r'(?m)^  runInBackground: \d+', '  runInBackground: 1', nps)
+batch_old = '  m_BuildTargetBatching: []'
+batch_new = ('  m_BuildTargetBatching:\n'
+             '  - m_BuildTarget: Android\n'
+             '    m_StaticBatching: 1\n'
+             '    m_DynamicBatching: 0')
+batch_patched = False
+if batch_old in nps:
+    nps = nps.replace(batch_old, batch_new, 1)
+    batch_patched = True
+elif '  - m_BuildTarget: Android\n    m_StaticBatching: 1' in nps:
+    batch_patched = True
 if nps != ps:
     write_text(ps_path, nps)
-    log('patched ProjectSettings (cursor + splash draw mode + runInBackground)')
+    log('patched ProjectSettings (cursor + splash draw mode + runInBackground + Android static batching=%s)' % batch_patched)
 else:
-    log('WARNING ProjectSettings post-patch matched nothing')
+    log('WARNING ProjectSettings post-patch matched nothing (batching=%s)' % batch_patched)
 
 # ------------------------------------------------ QualitySettings: force Very Low
 qs_path = os.path.join(PROJ, 'ProjectSettings', 'QualitySettings.asset')
@@ -772,6 +812,128 @@ if os.path.isfile(fb_prefab):
     if fp2 != fp:
         write_text(fb_prefab, fp2)
         log('patched SimpleFileBrowserCanvas prefab (cleared missing UISkin ref)')
+
+# ------------------------------------------------ School static batching
+def patch_school_static_batching():
+    scene_path = os.path.join(ASSETS, 'Scenes', 'School.unity')
+    s = read_text(scene_path)
+    if not s:
+        log('WARNING School.unity missing for static batching')
+        return
+    hdr_re = re.compile(r'^--- !u!(\d+) &(-?\d+)\r?\n', re.M)
+    hdrs = [(m.start(), m.group(1), m.group(2)) for m in hdr_re.finditer(s)]
+    if not hdrs:
+        log('WARNING School.unity unparsable for static batching')
+        return
+    bounds = [h[0] for h in hdrs] + [len(s)]
+    block_off = {}
+    comp_class = {}
+    for i, (off, cid, fid) in enumerate(hdrs):
+        block_off[fid] = (off, bounds[i + 1])
+        comp_class[fid] = cid
+    go_active = {}
+    go_name = {}
+    go_comps = {}
+    go_static0 = set()
+    mr_enabled = {}
+    tf_to_go = {}
+    tf_father = {}
+    for fid, (off, end) in block_off.items():
+        cid = comp_class[fid]
+        if cid == '1':
+            b = s[off:end]
+            ma = re.search(r'(?m)^  m_IsActive: (\d+)', b)
+            mn = re.search(r'(?m)^  m_Name: (.*)$', b)
+            ms = re.search(r'(?m)^  m_StaticEditorFlags: (\d+)', b)
+            go_active[fid] = bool(ma and ma.group(1) == '1')
+            go_name[fid] = mn.group(1) if mn else ''
+            go_comps[fid] = re.findall(r'component: \{fileID: (-?\d+)\}', b)
+            if ms and ms.group(1) == '0':
+                go_static0.add(fid)
+        elif cid == '4':
+            b = s[off:end]
+            mg = re.search(r'm_GameObject: \{fileID: (-?\d+)\}', b)
+            mf = re.search(r'm_Father: \{fileID: (-?\d+)\}', b)
+            if mg:
+                tf_to_go[fid] = mg.group(1)
+                tf_father[fid] = mf.group(1) if mf else '0'
+        elif cid == '23':
+            b = s[off:end]
+            me = re.search(r'(?m)^  m_Enabled: (\d+)', b)
+            mr_enabled[fid] = bool(me and me.group(1) == '1')
+    parent_go = {}
+    renderer_gos = set()
+    for go, comps in go_comps.items():
+        for c in comps:
+            cid = comp_class.get(c, '')
+            if cid == '4':
+                parent_go[go] = tf_to_go.get(tf_father.get(c, '0'), '0')
+            elif cid == '23' and mr_enabled.get(c, False) and go in go_static0:
+                renderer_gos.add(go)
+    safe_self = {'4', '23', '33', '64', '65', '135', '136', '208'}
+    bad_name = re.compile(r'(door|spin|move|rotat|swing|slide|gate|window|elevator|platform|anim|cutscene|player|npc|pickup|item|ball|rope|jump|lever|button|switch|trigger|teleport|fuse|keypad|poster)', re.I)
+    from functools import lru_cache
+
+    @lru_cache(None)
+    def eff(go):
+        if go in ('0', '') or go not in go_active or not go_active[go]:
+            return False
+        p = parent_go.get(go, '0')
+        return True if p in ('0', '') else eff(p)
+
+    @lru_cache(None)
+    def own_safe(go):
+        comps = go_comps.get(go, [])
+        if not comps:
+            return False
+        for c in comps:
+            if comp_class.get(c, '?') not in safe_self:
+                return False
+        return True
+
+    @lru_cache(None)
+    def chain_safe(go):
+        if not own_safe(go):
+            return False
+        p = parent_go.get(go, '0')
+        return True if p in ('0', '') else chain_safe(p)
+
+    def root_name(go):
+        cur = go
+        for _ in range(100):
+            p = parent_go.get(cur, '0')
+            if p in ('0', ''):
+                break
+            cur = p
+        return go_name.get(cur, '')
+
+    targets = []
+    for go in renderer_gos:
+        if not eff(go) or not chain_safe(go):
+            continue
+        if root_name(go) != 'Enviorment':
+            continue
+        if bad_name.search(go_name.get(go, '')):
+            continue
+        targets.append(go)
+    targets.sort(key=lambda g: block_off[g][0])
+    parts = []
+    pos = 0
+    count = 0
+    for go in targets:
+        off, end = block_off[go]
+        parts.append(s[pos:off])
+        b = s[off:end]
+        nb, n = re.subn(r'(?m)^(  m_StaticEditorFlags: )0(\r?)$', r'\g<1>4\g<2>', b, count=1)
+        parts.append(nb if n else b)
+        count += n
+        pos = end
+    parts.append(s[pos:])
+    if count:
+        write_text(scene_path, ''.join(parts))
+    log('School static batching: marked %d of %d active Enviorment mesh renderers' % (count, len(renderer_gos)))
+
+patch_school_static_batching()
 
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_crackhouse')

@@ -502,11 +502,11 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			}
 			if (gc == null)
 			{
-				gc = FindObjectOfType<GameControllerScript>();
+				gc = CrackHouseFastFind.CachedGameController();
 			}
 			if (gc == null)
 			{
-				pm = FindObjectOfType<PlayerMovementScript>();
+				pm = CrackHouseFastFind.PlayerMovement();
 			}
 			else
 			{
@@ -520,21 +520,22 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			{
 				minimapCam = null;
 			}
-			if (playerDisplayCam == null)
+			if (playerDisplayCam != null && !playerDisplayCam.gameObject.activeInHierarchy)
 			{
-				Camera[] cams = FindObjectsOfType<Camera>();
+				playerDisplayCam = null;
+			}
+			if (playerDisplayCam == null && gc != null)
+			{
+				Camera[] cams = Resources.FindObjectsOfTypeAll<Camera>();
 				for (int ci = 0; ci < cams.Length; ci++)
 				{
-					if (cams[ci] != null && cams[ci].gameObject.name == "PlayerDisplayCamera")
+					Camera c = cams[ci];
+					if (c != null && c.gameObject.name == "PlayerDisplayCamera" && c.gameObject.scene == SceneManager.GetActiveScene())
 					{
-						playerDisplayCam = cams[ci];
+						playerDisplayCam = c;
 						break;
 					}
 				}
-			}
-			else if (!playerDisplayCam.gameObject.activeInHierarchy)
-			{
-				playerDisplayCam = null;
 			}
 			bool show = gc != null || pm != null;
 			if (rigGo.activeSelf != show)
