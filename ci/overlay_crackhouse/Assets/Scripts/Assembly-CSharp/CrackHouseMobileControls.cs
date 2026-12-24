@@ -220,12 +220,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		lookBehindTb = GetButton(panelT, "Look Behind");
 		pauseTb = GetButton(panelT, "Pause");
 
-		// Bigger touch buttons, with clear gaps so the rings never overlap.
+		// Big white circle buttons, spaced so the rings never touch.
 		// CF2-Rig scales by height (480 units tall), so spacing is in those units.
-		SetCf2Button(useTb, 92f, -68f, 190f);
-		SetCf2Button(interactTb, 92f, -68f, 72f);
-		SetCf2Button(runTb, 92f, -186f, 72f);
-		SetCf2Button(lookBehindTb, 92f, -304f, 72f);
+		SetCf2Button(useTb, 116f, -78f, 214f);
+		SetCf2Button(interactTb, 116f, -78f, 82f);
+		SetCf2Button(runTb, 116f, -210f, 82f);
+		SetCf2Button(lookBehindTb, 116f, -342f, 82f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 	}
@@ -351,9 +351,9 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			}
 			if (c.targetTexture == worldRT)
 			{
-				if (c.name == "Main Camera" && c.farClipPlane > 90f)
+				if (c.name == "Main Camera" && c.farClipPlane > 500f)
 				{
-					c.farClipPlane = 90f;
+					c.farClipPlane = 500f;
 				}
 			}
 		}
@@ -668,12 +668,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		if (controller.slots != null)
 		{
 			Transform t = controller.slots.transform;
-			t.localScale = t.localScale * 1.2f;
+			t.localScale = t.localScale * 0.62f;
 		}
 		if (controller.basicSlots != null)
 		{
 			Transform t = controller.basicSlots.transform;
-			t.localScale = t.localScale * 1.2f;
+			t.localScale = t.localScale * 0.62f;
 		}
 	}
 

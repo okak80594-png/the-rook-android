@@ -466,7 +466,7 @@ sm_path = os.path.join(asm_cs, 'SettingsManager.cs')
 sm = read_text(sm_path)
 if sm:
     sm2 = sm.replace('RenderDistance = PlayerPrefs.GetFloat("RenderDistance");',
-                     'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 85f);')
+                     'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 500f);')
     sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 90;')
     old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 90;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
     new_vsync = "\t\t// Android port: forced 90 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 90;\n\t\tQualitySettings.vSyncCount = 0;"
@@ -489,7 +489,7 @@ if sm:
         sm2 = sm2.replace(old_res, "\tpublic void UpdateResolution()\n\t{\n\t\t// Android port: stay at native resolution.\n\t}")
     if sm2 != sm:
         write_text(sm_path, sm2)
-        log('patched SettingsManager (no resolution switch, render distance <= 85, forced 90 fps)')
+        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 90 fps)')
     else:
         log('WARNING SettingsManager mobile patch matched nothing')
 
@@ -708,6 +708,13 @@ if nqs != qs:
     log('patched QualitySettings (current quality = Very Low, Android default = 0)')
 else:
     log('WARNING QualitySettings post-patch matched nothing')
+
+# Very Low quality: keep full-resolution textures + anisotropic filtering.
+nqs2 = re.sub(r'(?m)^    textureQuality: 1$', '    textureQuality: 0', nqs, count=1)
+nqs2 = re.sub(r'(?m)^    anisotropicTextures: 0$', '    anisotropicTextures: 1', nqs2, count=1)
+if nqs2 != nqs:
+    write_text(qs_path, nqs2)
+    log('patched QualitySettings Very Low: full textures + anisotropic filtering')
 
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')

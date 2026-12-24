@@ -8,9 +8,10 @@ public static class CrackHousePortInit
 	private static void Init()
 	{
 		QualitySettings.SetQualityLevel(0, true);
-		if (PlayerPrefs.GetFloat("RenderDistance") <= 0f || PlayerPrefs.GetFloat("RenderDistance") > 85f)
+		float rd = PlayerPrefs.GetFloat("RenderDistance");
+		if (rd <= 0f || Mathf.Abs(rd - 85f) < 0.5f || rd > 500f)
 		{
-			PlayerPrefs.SetFloat("RenderDistance", 85f);
+			PlayerPrefs.SetFloat("RenderDistance", 500f);
 		}
 		PlayerPrefs.SetInt("DebugMode", 1);
 		PlayerPrefs.SetInt("FirstTime", 1);

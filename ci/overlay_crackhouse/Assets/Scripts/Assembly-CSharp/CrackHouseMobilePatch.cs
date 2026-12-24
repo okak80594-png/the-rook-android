@@ -275,9 +275,9 @@ public static class CrackHouseMobilePatch
 			QualitySettings.particleRaycastBudget = 4;
 			QualitySettings.masterTextureLimit = 0;
 			float rd = PlayerPrefs.GetFloat("RenderDistance");
-			if (rd <= 0f || rd > 85f)
+			if (rd <= 0f || rd > 500f)
 			{
-				PlayerPrefs.SetFloat("RenderDistance", 85f);
+				PlayerPrefs.SetFloat("RenderDistance", 500f);
 			}
 			Application.targetFrameRate = 90;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
