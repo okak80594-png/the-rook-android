@@ -220,11 +220,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		lookBehindTb = GetButton(panelT, "Look Behind");
 		pauseTb = GetButton(panelT, "Pause");
 
-		// Bigger touch buttons, spread out near the bottom-right corner.
-		SetCf2Button(useTb, 104f, -84f, 184f);
-		SetCf2Button(interactTb, 104f, -84f, 68f);
-		SetCf2Button(runTb, 104f, -196f, 68f);
-		SetCf2Button(lookBehindTb, 104f, -308f, 68f);
+		// Bigger touch buttons, with clear gaps so the rings never overlap.
+		// CF2-Rig scales by height (480 units tall), so spacing is in those units.
+		SetCf2Button(useTb, 92f, -68f, 190f);
+		SetCf2Button(interactTb, 92f, -68f, 72f);
+		SetCf2Button(runTb, 92f, -186f, 72f);
+		SetCf2Button(lookBehindTb, 92f, -304f, 72f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 	}
@@ -549,8 +550,22 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		if (Time.unscaledTime >= nextVisibilityPoll)
 		{
 			nextVisibilityPoll = Time.unscaledTime + 0.25f;
-			gc = FindObjectOfType<GameControllerScript>();
-			pm = FindObjectOfType<PlayerMovementScript>();
+			if (gc == null)
+			{
+				gc = GameControllerScript.current;
+			}
+			if (gc == null)
+			{
+				gc = FindObjectOfType<GameControllerScript>();
+			}
+			if (gc == null)
+			{
+				pm = FindObjectOfType<PlayerMovementScript>();
+			}
+			else
+			{
+				pm = null;
+			}
 			if (gc != null)
 			{
 				if (gc != scaledGc)

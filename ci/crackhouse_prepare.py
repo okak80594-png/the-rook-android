@@ -461,31 +461,72 @@ for p in iter_files(asm_cs, {'.cs'}):
 log('camera-pixel center raycasts: %d in %d files' % (center_hits, center_files))
 
 # SettingsManager: no PC resolution switching on Android + cap render distance,
-# and keep the 90 FPS target when VSync is off.
+# and force 90 FPS (VSync off) regardless of the saved options.
 sm_path = os.path.join(asm_cs, 'SettingsManager.cs')
 sm = read_text(sm_path)
 if sm:
     sm2 = sm.replace('RenderDistance = PlayerPrefs.GetFloat("RenderDistance");',
                      'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 85f);')
     sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 90;')
-    old_res = """	public void UpdateResolution()
-	{
-		if (fullscreen)
-		{
-			Screen.SetResolution(resolution.width, resolution.height, FullScreenMode.FullScreenWindow);
-		}
-		else if (!fullscreen)
-		{
-			Screen.SetResolution(resolution.width, resolution.height, FullScreenMode.Windowed);
-		}
-	}"""
+    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 90;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
+    new_vsync = "\t\t// Android port: forced 90 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 90;\n\t\tQualitySettings.vSyncCount = 0;"
+    if old_vsync in sm2:
+        sm2 = sm2.replace(old_vsync, new_vsync)
+    else:
+        log('WARNING SettingsManager vsync block matched nothing')
+    old_res = """\tpublic void UpdateResolution()
+\t{
+\t\tif (fullscreen)
+\t\t{
+\t\t\tScreen.SetResolution(resolution.width, resolution.height, FullScreenMode.FullScreenWindow);
+\t\t}
+\t\telse if (!fullscreen)
+\t\t{
+\t\t\tScreen.SetResolution(resolution.width, resolution.height, FullScreenMode.Windowed);
+\t\t}
+\t}"""
     if old_res in sm2:
         sm2 = sm2.replace(old_res, "\tpublic void UpdateResolution()\n\t{\n\t\t// Android port: stay at native resolution.\n\t}")
     if sm2 != sm:
         write_text(sm_path, sm2)
-        log('patched SettingsManager (no resolution switch, render distance <= 85, 90 fps cap)')
+        log('patched SettingsManager (no resolution switch, render distance <= 85, forced 90 fps)')
     else:
         log('WARNING SettingsManager mobile patch matched nothing')
+
+# FPSupdate sets targetFrameRate from PlayerPrefs every frame -> force 90.
+fps_path = os.path.join(asm_cs, 'FPSupdate.cs')
+fps = read_text(fps_path)
+if fps and 'Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");' in fps:
+    fps2 = fps.replace('Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");',
+                       'Application.targetFrameRate = 90;\n\t\tQualitySettings.vSyncCount = 0;')
+    write_text(fps_path, fps2)
+    log('patched FPSupdate (forced 90 fps, vsync off)')
+else:
+    log('WARNING FPSupdate patch matched nothing')
+
+# DebugScript optional frame limiter -> never below 90.
+dbg_path = os.path.join(asm_cs, 'DebugScript.cs')
+dbg = read_text(dbg_path)
+if dbg and 'Application.targetFrameRate = framerate;' in dbg:
+    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 90;'))
+    log('patched DebugScript (forced 90 fps)')
+
+# LoadingScreen: null-safe Update, route loads through preload-aware helper.
+ls_path = os.path.join(asm_cs, 'LoadingScreen.cs')
+ls = read_text(ls_path)
+if ls:
+    ls2 = ls.replace('operation = SceneManager.LoadSceneAsync(sceneIndex);\n\t\tyield return null;',
+                     'operation = CrackHouseMobilePatch.BeginSceneLoad(sceneIndex);\n\t\tyield return null;', 1)
+    if 'LoadingLoadSceneInt' in ls2:
+        old_int_tail = 'operation = SceneManager.LoadSceneAsync(sceneIndex);'
+        # replace the remaining direct load call (the int overload)
+        ls2 = ls2.replace(old_int_tail, 'operation = CrackHouseMobilePatch.BeginSceneLoadByIndex(sceneIndex);', 1)
+    ls2 = ls2.replace('if (!operation.isDone)', 'if (operation != null && !operation.isDone)')
+    if ls2 != ls:
+        write_text(ls_path, ls2)
+        log('patched LoadingScreen (preload-aware load + null-safe progress)')
+    else:
+        log('WARNING LoadingScreen patch matched nothing')
 
 # ----------------------------- decompiler artifact cleanup (C# compile fixes)
 attr_re = re.compile(

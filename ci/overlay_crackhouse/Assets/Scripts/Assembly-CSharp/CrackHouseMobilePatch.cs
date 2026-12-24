@@ -32,6 +32,19 @@ public static class CrackHouseMobilePatch
 	private static float nextMenuPoll;
 	private static bool menuModesUnlocked;
 
+	private static bool refreshRequested;
+	private static float nextFpsPoll;
+
+	// Background preload of the School scene while the main menu is open.
+	private static AsyncOperation preloadOp;
+	private static string preloadSceneName;
+	private static int preloadStage; // 0 idle, 1 loading, 2 ready, 3 activating
+	private static float preloadStartAt;
+	private static bool preloadAttempted;
+	private static bool hasPendingUnload;
+	private static float pendingUnloadAt;
+	private static Scene pendingUnloadScene;
+
 	private static readonly List<MonoBehaviour> tmpComps = new List<MonoBehaviour>();
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -46,14 +59,200 @@ public static class CrackHouseMobilePatch
 		ApplyFrameRate();
 		ResetSceneState();
 		Apply();
+		SchedulePreloadIfMenu();
 	}
 
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
+		if (mode == LoadSceneMode.Additive)
+		{
+			if (preloadStage == 3 && preloadSceneName == scene.name)
+			{
+				PreloadActivated(scene);
+			}
+		}
+		else
+		{
+			// A regular single-scene load replaces everything; drop preload bookkeeping.
+			preloadOp = null;
+			preloadSceneName = null;
+			preloadStage = 0;
+			preloadStartAt = 0f;
+			preloadAttempted = false;
+			Application.backgroundLoadingPriority = ThreadPriority.Normal;
+		}
 		EnsureRunner();
 		ApplyFrameRate();
 		ResetSceneState();
 		Apply();
+		if (mode == LoadSceneMode.Single)
+		{
+			SchedulePreloadIfMenu();
+		}
+	}
+
+	private static void SchedulePreloadIfMenu()
+	{
+		try
+		{
+			if (SceneManager.GetActiveScene().name == "MainMenu")
+			{
+				preloadAttempted = false;
+				preloadStartAt = Time.unscaledTime + 0.5f;
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+	}
+
+	// Called by LoadingScreen when a scene load is requested. If School was already
+	// preloaded in the background, the caller gets that operation instead of a slow reload.
+	public static AsyncOperation BeginSceneLoad(string sceneName)
+	{
+		try
+		{
+			if (preloadOp != null && preloadSceneName == sceneName && (preloadStage == 1 || preloadStage == 2))
+			{
+				preloadStage = 3;
+				return preloadOp;
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+		CancelPreloadTracking();
+		return SceneManager.LoadSceneAsync(sceneName);
+	}
+
+	public static AsyncOperation BeginSceneLoadByIndex(int buildIndex)
+	{
+		CancelPreloadTracking();
+		return SceneManager.LoadSceneAsync(buildIndex);
+	}
+
+	private static void CancelPreloadTracking()
+	{
+		preloadOp = null;
+		preloadSceneName = null;
+		preloadStage = 0;
+		preloadStartAt = 0f;
+		preloadAttempted = true;
+		Application.backgroundLoadingPriority = ThreadPriority.Normal;
+	}
+
+	private static void PreloadActivated(Scene scene)
+	{
+		try
+		{
+			Scene prev = SceneManager.GetActiveScene();
+			SceneManager.SetActiveScene(scene);
+			if (prev.IsValid() && prev != scene && prev.isLoaded)
+			{
+				GameObject[] roots = prev.GetRootGameObjects();
+				for (int i = 0; i < roots.Length; i++)
+				{
+					if (roots[i] != null && roots[i].activeSelf)
+					{
+						roots[i].SetActive(false);
+					}
+				}
+				pendingUnloadScene = prev;
+				hasPendingUnload = true;
+				pendingUnloadAt = Time.unscaledTime + 0.05f;
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+		preloadOp = null;
+		preloadSceneName = null;
+		preloadStage = 0;
+		preloadStartAt = 0f;
+		Application.backgroundLoadingPriority = ThreadPriority.Normal;
+	}
+
+	private static void UpdatePreload()
+	{
+		try
+		{
+			if (hasPendingUnload && Time.unscaledTime >= pendingUnloadAt)
+			{
+				hasPendingUnload = false;
+				Scene old = pendingUnloadScene;
+				pendingUnloadScene = default(Scene);
+				if (old.IsValid() && old.isLoaded)
+				{
+					SceneManager.UnloadSceneAsync(old);
+				}
+			}
+			if (preloadStage == 0)
+			{
+				if (!preloadAttempted && preloadStartAt > 0f && Time.unscaledTime >= preloadStartAt)
+				{
+					if (SceneManager.GetActiveScene().name == "MainMenu")
+					{
+						preloadAttempted = true;
+						preloadStartAt = 0f;
+						preloadSceneName = "School";
+						Application.backgroundLoadingPriority = ThreadPriority.High;
+						AsyncOperation op = SceneManager.LoadSceneAsync(preloadSceneName, LoadSceneMode.Additive);
+						if (op != null)
+						{
+							op.allowSceneActivation = false;
+							preloadOp = op;
+							preloadStage = 1;
+						}
+						else
+						{
+							preloadSceneName = null;
+							Application.backgroundLoadingPriority = ThreadPriority.Normal;
+						}
+					}
+				}
+				return;
+			}
+			if (preloadOp == null)
+			{
+				preloadStage = 0;
+				Application.backgroundLoadingPriority = ThreadPriority.Normal;
+				return;
+			}
+			if (preloadStage == 1)
+			{
+				if (preloadOp.isDone)
+				{
+					preloadOp = null;
+					preloadSceneName = null;
+					preloadStage = 0;
+					Application.backgroundLoadingPriority = ThreadPriority.Normal;
+					return;
+				}
+				if (preloadOp.progress >= 0.89f)
+				{
+					preloadStage = 2;
+				}
+				return;
+			}
+			if (preloadStage == 2)
+			{
+				return;
+			}
+			if (preloadStage == 3)
+			{
+				if (!preloadOp.allowSceneActivation && preloadOp.progress >= 0.85f)
+				{
+					preloadOp.allowSceneActivation = true;
+				}
+			}
+		}
+		catch (System.Exception)
+		{
+			preloadOp = null;
+			preloadSceneName = null;
+			preloadStage = 0;
+			Application.backgroundLoadingPriority = ThreadPriority.Normal;
+		}
 	}
 
 	private static void ApplyFrameRate()
@@ -82,6 +281,21 @@ public static class CrackHouseMobilePatch
 			}
 			Application.targetFrameRate = 90;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
+			if (!refreshRequested && Screen.width > 0 && Screen.height > 0)
+			{
+				refreshRequested = true;
+				try
+				{
+					Resolution cur = Screen.currentResolution;
+					if (cur.width > 0 && cur.height > 0)
+					{
+						Screen.SetResolution(cur.width, cur.height, FullScreenMode.FullScreenWindow, 90);
+					}
+				}
+				catch (System.Exception)
+				{
+				}
+			}
 		}
 		catch (System.Exception)
 		{
@@ -259,6 +473,13 @@ public static class CrackHouseMobilePatch
 
 	internal static void Poll()
 	{
+		if (Time.unscaledTime >= nextFpsPoll)
+		{
+			nextFpsPoll = Time.unscaledTime + 1f;
+			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
+			if (Application.targetFrameRate != 90) Application.targetFrameRate = 90;
+		}
+		UpdatePreload();
 		if (!eventSystemFixed)
 		{
 			EnsureEventSystem();
