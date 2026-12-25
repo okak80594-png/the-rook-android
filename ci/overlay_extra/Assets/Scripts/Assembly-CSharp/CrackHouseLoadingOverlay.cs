@@ -69,10 +69,10 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 			// the next heavy scene never overlaps the old one in RAM. If the empty
 			// scene is missing (older build), the destroy + UnloadUnusedAssets path
 			// above still does its best.
-			if (Application.CanStreamedLevelBeLoaded(TransitionSceneName))
+			if (Application.CanStreamedLevelBeLoaded(CrackHouseSceneLoader.TransitionSceneName))
 			{
 				AsyncOperation trans = null;
-				try { trans = SceneManager.LoadSceneAsync(TransitionSceneName, LoadSceneMode.Single); }
+				try { trans = SceneManager.LoadSceneAsync(CrackHouseSceneLoader.TransitionSceneName, LoadSceneMode.Single); }
 				catch (Exception) { trans = null; }
 				if (trans != null)
 				{
