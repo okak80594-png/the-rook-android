@@ -41,9 +41,18 @@ public class AlphaWarningscript : MonoBehaviour
 			Color c = tmp[i].color;
 			c.a = 1f;
 			tmp[i].color = c;
-			Color fc = tmp[i].fontColor;
-			fc.a = 1f;
-			tmp[i].fontColor = fc;
+			tmp[i].enableVertexGradient = false;
+			if (tmp[i].canvasRenderer != null)
+			{
+				tmp[i].canvasRenderer.SetAlpha(1f);
+			}
+			Material mat = tmp[i].fontSharedMaterial;
+			if (mat != null && mat.HasProperty("_FaceColor"))
+			{
+				Color fc = mat.GetColor("_FaceColor");
+				fc.a = 1f;
+				mat.SetColor("_FaceColor", fc);
+			}
 			tmp[i].SetAllDirty();
 		}
 		Text[] legacy = GetComponentsInChildren<Text>(true);
