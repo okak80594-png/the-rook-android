@@ -694,15 +694,15 @@ for p in iter_files(asm_cs, {'.cs'}):
 log('legacy Input rewrites: %d in %d files' % (input_rewrites, input_files))
 
 # SettingsManager: no PC resolution switching on Android + cap render distance,
-# and force 70 FPS (VSync off) regardless of the saved options.
+# and force 90 FPS (VSync off) regardless of the saved options.
 sm_path = os.path.join(asm_cs, 'SettingsManager.cs')
 sm = read_text(sm_path)
 if sm:
     sm2 = sm.replace('RenderDistance = PlayerPrefs.GetFloat("RenderDistance");',
                      'RenderDistance = Mathf.Clamp(PlayerPrefs.GetFloat("RenderDistance"), 30f, 500f);')
-    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 70;')
-    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 70;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
-    new_vsync = "\t\t// Android port: forced 70 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 70;\n\t\tQualitySettings.vSyncCount = 0;"
+    sm2 = sm2.replace('Application.targetFrameRate = 10000;', 'Application.targetFrameRate = 90;')
+    old_vsync = "\t\tif (vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = -1;\n\t\t\tQualitySettings.vSyncCount = 1;\n\t\t}\n\t\telse if (!vsync)\n\t\t{\n\t\t\tApplication.targetFrameRate = 90;\n\t\t\tQualitySettings.vSyncCount = 0;\n\t\t}"
+    new_vsync = "\t\t// Android port: forced 90 FPS, ignore the PC VSync toggle.\n\t\tApplication.targetFrameRate = 90;\n\t\tQualitySettings.vSyncCount = 0;"
     if old_vsync in sm2:
         sm2 = sm2.replace(old_vsync, new_vsync)
     else:
@@ -722,7 +722,7 @@ if sm:
         sm2 = sm2.replace(old_res, "\tpublic static void UpdateResolution()\n\t{\n\t\t// Android port: stay at native resolution.\n\t}")
     if sm2 != sm:
         write_text(sm_path, sm2)
-        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 70 fps)')
+        log('patched SettingsManager (no resolution switch, render distance <= 500, forced 90 fps)')
     else:
         log('WARNING SettingsManager mobile patch matched nothing')
 
@@ -730,8 +730,8 @@ if sm:
 dbg_path = os.path.join(asm_cs, 'DebugScript.cs')
 dbg = read_text(dbg_path)
 if dbg and 'Application.targetFrameRate = framerate;' in dbg:
-    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 70;'))
-    log('patched DebugScript (forced 70 fps)')
+    write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 90;'))
+    log('patched DebugScript (forced 90 fps)')
 
 # LoadingScreen: null-safe Update, route loads through direct async helper.
 ls_path = os.path.join(asm_cs, 'LoadingScreen.cs')
@@ -784,6 +784,68 @@ if im_src and 'private void UpdateItemSelection()' in im_src:
     log('patched ItemManager.UpdateItemSelection -> public')
 else:
     log('WARNING ItemManager.UpdateItemSelection pattern missing')
+
+# GameControllerScript.UpdateNotebookCount: PosterRoom has no
+# NoteBookChangeScript, which threw a NullReferenceException in StartGame().
+gc_path = os.path.join(asm_cs, 'GameControllerScript.cs')
+gc_src = read_text(gc_path)
+old_nb = """\tpublic void UpdateNotebookCount()
+\t{
+\t\tif (PlayerPrefs.GetFloat("blind") == 1f)
+\t\t{
+\t\t\tnotebookCount.gameObject.SetActive(value: false);
+\t\t}
+\t\tif (!finaleMode)
+\t\t{
+\t\t\tif (mode != "endless")
+\t\t\t{
+\t\t\t\tnotebookCount.text = notebooks + "/" + notebooksToCollect;
+\t\t\t\tNoteBookChangeScript.current.UpdateSlider(notebooks, notebooksToCollect);
+\t\t\t}
+\t\t\telse
+\t\t\t{
+\t\t\t\tnotebookCount.text = notebooks.ToString();
+\t\t\t\tNoteBookChangeScript.current.UpdateSliderEndless(notebooks);
+\t\t\t}
+\t\t\tnbLabel.text = "Notebooks";
+\t\t}
+\t\telse
+\t\t{
+\t\t\tnbLabel.text = "Exits";
+\t\t\tnotebookCount.text = exitsReached + "/4";
+\t\t}
+\t}"""
+new_nb = """\tpublic void UpdateNotebookCount()
+\t{
+\t\tif (PlayerPrefs.GetFloat("blind") == 1f && notebookCount != null)
+\t\t{
+\t\t\tnotebookCount.gameObject.SetActive(value: false);
+\t\t}
+\t\tif (!finaleMode)
+\t\t{
+\t\t\tif (notebookCount != null)
+\t\t\t{
+\t\t\t\tif (mode != "endless") notebookCount.text = notebooks + "/" + notebooksToCollect;
+\t\t\t\telse notebookCount.text = notebooks.ToString();
+\t\t\t}
+\t\t\tif (NoteBookChangeScript.current != null)
+\t\t\t{
+\t\t\t\tif (mode != "endless") NoteBookChangeScript.current.UpdateSlider(notebooks, notebooksToCollect);
+\t\t\t\telse NoteBookChangeScript.current.UpdateSliderEndless(notebooks);
+\t\t\t}
+\t\t\tif (nbLabel != null) nbLabel.text = "Notebooks";
+\t\t}
+\t\telse
+\t\t{
+\t\t\tif (nbLabel != null) nbLabel.text = "Exits";
+\t\t\tif (notebookCount != null) notebookCount.text = exitsReached + "/4";
+\t\t}
+\t}"""
+if gc_src and old_nb in gc_src:
+    write_text(gc_path, gc_src.replace(old_nb, new_nb, 1))
+    log('patched GameControllerScript.UpdateNotebookCount null guards')
+else:
+    log('WARNING GameControllerScript.UpdateNotebookCount pattern missing')
 
 # CameraScript: the look-behind branch reuses the "Jump" action in Extra;
 # route it through the dedicated "Look Behind" action so it no longer triggers
@@ -1152,22 +1214,11 @@ for p in iter_files(ASSETS, TEXT_EXTS):
             changed_refs += cnt[0]
 log('rewrote guids in %d files, %d refs' % (changed_files, changed_refs))
 
-# ------------------------------- CanvasScaler: fit vertically (match height)
-scaler_re = re.compile(
-    r'(  m_UiScaleMode: 1\r?\n  m_ReferencePixelsPerUnit: [^\r\n]*\r?\n  m_ScaleFactor: [^\r\n]*\r?\n'
-    r'  m_ReferenceResolution: \{[^\r\n]*\}\r?\n  m_ScreenMatchMode: 0\r?\n  m_MatchWidthOrHeight: )([^\r\n]+)')
-scaler_files = 0
-scaler_changes = 0
-for p in iter_files(ASSETS, {'.unity', '.prefab'}):
-    s = read_text(p)
-    if not s or 'm_MatchWidthOrHeight' not in s:
-        continue
-    ns, cnt = scaler_re.subn(lambda m: m.group(1) + '1', s)
-    if cnt:
-        write_text(p, ns)
-        scaler_files += 1
-        scaler_changes += cnt
-log('CanvasScaler match-height patched: %d scalers in %d files' % (scaler_changes, scaler_files))
+# CanvasScaler: keep the original scene settings (match-width / expand) so the
+# 4:3 menus stay laid out exactly as authored and the offscreen Transition
+# panel never covers the main menu buttons. The runtime UI camera fills the
+# whole screen (no 4:3 letterbox).
+log('CanvasScaler: original scene settings kept (no match-height rewrite)')
 
 # Remove dangling UnityEvent persistent calls with no target (OnColorChanged on
 # the NewFile Play button) so the following SaveAndMenu call always runs.
@@ -1316,6 +1367,60 @@ if nqs2 != nqs:
     write_text(qs_path, nqs2)
     log('patched QualitySettings Very Low: full textures + anisotropic filtering')
 
+# ------------------------------------------------ Android texture compression (ASTC 6x6)
+# Full-resolution textures are kept (max 2048), but Android uses ASTC_RGBA_6x6
+# (3.56 bpp instead of 32 bpp RGBA). This cuts texture memory and asset size by
+# ~8x: School/PosterRoom no longer OOM on load, loading is much faster and
+# texture bandwidth (School FPS) drops dramatically.
+def patch_texture_meta_astc():
+    import glob
+    metas = []
+    for root, dirs, files in os.walk(ASSETS):
+        for f in files:
+            if f.lower().endswith('.meta'):
+                mp = os.path.join(root, f)
+                t = read_text(mp)
+                if 'TextureImporter:' in t and 'platformSettings:' in t:
+                    metas.append((mp, t))
+    changed = 0
+    already = 0
+    android_block = (
+        '  - serializedVersion: 3\n'
+        '    buildTarget: Android\n'
+        '    maxTextureSize: 2048\n'
+        '    resizeAlgorithm: 0\n'
+        '    textureFormat: 56\n'
+        '    textureCompression: 2\n'
+        '    compressionQuality: 50\n'
+        '    crunchedCompression: 0\n'
+        '    allowsAlphaSplitting: 0\n'
+        '    overridden: 1\n'
+        '    androidETC2FallbackOverride: 0\n'
+        '    forceMaximumCompressionQuality_BC6H_BC7: 0\n')
+    for mp, t in metas:
+        if 'buildTarget: Android' in t:
+            t2 = re.sub(r'(    buildTarget: Android\r?\n(?:    [^\r\n]*\r?\n)*?    textureFormat: )-?\d+', r'\g<1>56', t, count=1)
+            if t2 != t:
+                write_text(mp, t2)
+                changed += 1
+            else:
+                already += 1
+            continue
+        # Insert Android entry right before spriteSheet: (end of platformSettings list)
+        idx = t.find('  platformSettings:')
+        sp = t.find('  spriteSheet:', idx)
+        if idx < 0 or sp < 0:
+            continue
+        # detect line ending
+        nl = '\r\n' if '\r\n' in t else '\n'
+        blk = android_block if nl == '\n' else android_block.replace('\n', '\r\n')
+        t2 = t[:sp] + blk + t[sp:]
+        write_text(mp, t2)
+        changed += 1
+    log('Android ASTC texture metas: patched=%d already=%d total=%d' % (changed, already, len(metas)))
+
+patch_texture_meta_astc()
+
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')
 os.makedirs(editor_dir, exist_ok=True)
@@ -1443,6 +1548,18 @@ def patch_school_static_batching():
     log('School static batching: marked %d of %d active Environment mesh renderers' % (count, len(renderer_gos)))
 
 patch_school_static_batching()
+
+# LoadingTips.txt lives in StreamingAssets (inside the APK jar on Android);
+# File.ReadAllText throws there. Copy it to Resources so the overlay
+# LoadingScreenTips can read it with Resources.Load<TextAsset>.
+tips_src = os.path.join(PROJ, 'Assets', 'StreamingAssets', 'LoadingTips.txt')
+if os.path.isfile(tips_src):
+    tips_dir = os.path.join(ASSETS, 'Resources')
+    os.makedirs(tips_dir, exist_ok=True)
+    shutil.copyfile(tips_src, os.path.join(tips_dir, 'LoadingTips.txt'))
+    log('copied LoadingTips.txt -> Assets/Resources/LoadingTips.txt')
+else:
+    log('WARNING StreamingAssets/LoadingTips.txt missing')
 
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_extra')

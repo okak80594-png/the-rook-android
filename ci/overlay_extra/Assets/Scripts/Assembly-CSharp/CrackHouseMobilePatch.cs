@@ -8,7 +8,7 @@ using UnityEngine.UI;
 // Runtime-only glue for Raldi's CrackHouse Extra on Android:
 //  - CF2 is the only touch controls layer
 //  - forces EventSystem/StandaloneInputModule so UI buttons & toggles work
-//  - forced 70 FPS target, full-resolution textures, shadows/lights trimmed
+//  - forced 90 FPS target, full-resolution textures, shadows/lights trimmed
 //  - high-latency cameras (CameraAboveLayer / post-processing) disabled
 //  - Extra debug unlock kept alive: PlayerData.Debug=true, PlayerPrefs
 //    "modmenu"=1, Ishaan mode + story-locked menu buttons unlocked
@@ -142,7 +142,7 @@ public static class CrackHouseMobilePatch
 				PlayerPrefs.SetFloat("RenderDistance", 500f);
 			}
 			QualitySettings.maxQueuedFrames = 1;
-			Application.targetFrameRate = 70;
+			Application.targetFrameRate = 90;
 			Application.runInBackground = true;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 		}
@@ -463,7 +463,7 @@ public static class CrackHouseMobilePatch
 		{
 			nextFpsPoll = Time.unscaledTime + 1f;
 			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
-			if (Application.targetFrameRate != 70) Application.targetFrameRate = 70;
+			if (Application.targetFrameRate != 90) Application.targetFrameRate = 90;
 			if (QualitySettings.masterTextureLimit != 0) QualitySettings.masterTextureLimit = 0;
 		}
 		GuardFinaleCamera();
