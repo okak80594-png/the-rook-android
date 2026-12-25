@@ -190,6 +190,8 @@ public static class CrackHouseMobilePatch
 		runner = go.AddComponent<CrackHouseMobileRuntimeRunner>();
 		go.AddComponent<CrackHouseMobileControls>();
 		go.AddComponent<CrackHouseKeyboardFix>();
+		go.AddComponent<CrackHouseUiAspectFix>();
+		go.AddComponent<CrackHouseUiTouchFix>();
 	}
 
 	private static void Apply()

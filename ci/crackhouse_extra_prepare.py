@@ -291,6 +291,47 @@ for p in list(iter_files(font_dir, {'.asset'})):
     removed_fonts += 1
 log('font asset GUIDs remapped to official LiberationSans SDF: %d (removed broken exported font assets: %d)' % (font_map_count, removed_fonts))
 
+# Remap exported TMP SDF materials (old shader/atlas GUIDs) to the official
+# LiberationSans SDF material shipped inside TMP Essential Resources. Without
+# this, TMP text uses a material whose atlas does not match the font asset
+# and renders nothing/garbled.
+official_tmp_material = None
+if os.path.isdir(TMP_ESSENTIAL_DIR):
+    for root, dirs, files in os.walk(TMP_ESSENTIAL_DIR):
+        for f in files:
+            if not f.endswith('.mat'):
+                continue
+            mp = os.path.join(root, f)
+            if 'LiberationSans SDF Material' in f and '_GradientScale' in read_text(mp):
+                g = read_guid(mp + '.meta')
+                if g:
+                    official_tmp_material = g
+                    break
+        if official_tmp_material:
+            break
+tmp_mats_remapped = 0
+tmp_mats_removed = 0
+if official_tmp_material:
+    for p in list(iter_files(ASSETS, {'.mat'})):
+        try:
+            if os.path.commonpath([os.path.abspath(p), os.path.abspath(TMP_ESSENTIAL_DIR)]) == os.path.abspath(TMP_ESSENTIAL_DIR):
+                continue
+        except ValueError:
+            pass
+        mt = read_text(p)
+        if not mt or ('_GradientScale' not in mt and '_FaceDilate' not in mt):
+            continue
+        old = read_guid(p + '.meta')
+        if old and old != official_tmp_material:
+            guid_map[old] = official_tmp_material
+            tmp_mats_remapped += 1
+        rm_path(p)
+        rm_path(p + '.meta')
+        tmp_mats_removed += 1
+    log('TMP SDF material GUIDs remapped to official LiberationSans SDF Material: %d (removed exported: %d)' % (tmp_mats_remapped, tmp_mats_removed))
+else:
+    log('WARNING official LiberationSans SDF Material not found')
+
 # --------------------------------------------------------------- shaders
 real_shaders = {}
 for name, info in pkg_meta.items():
