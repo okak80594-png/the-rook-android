@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Android;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -55,10 +56,39 @@ public class CrackHouseExtraManifestPostprocessor : IPostGenerateGradleAndroidPr
 
 public static class CrackHouseExtraBuild
 {
+    private const string StagedLoadingScenePath = "Assets/Scenes/CrackHouseStagedLoading.unity";
+
+    private static void EnsureStagedLoadingScene()
+    {
+        try
+        {
+            if (!File.Exists(StagedLoadingScenePath))
+            {
+                var empty = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                EditorSceneManager.SaveScene(empty, StagedLoadingScenePath);
+                EditorSceneManager.CloseScene(empty, true);
+                AssetDatabase.Refresh();
+                Debug.Log("[CrackHouseExtraBuild] created staged loading scene");
+            }
+            var list = EditorBuildSettings.scenes.ToList();
+            if (!list.Any(s => s.path == StagedLoadingScenePath))
+            {
+                list.Add(new EditorBuildSettingsScene(StagedLoadingScenePath, true));
+                EditorBuildSettings.scenes = list.ToArray();
+                Debug.Log("[CrackHouseExtraBuild] added staged loading scene to build settings");
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[CrackHouseExtraBuild] staged loading scene setup failed: " + e);
+        }
+    }
+
     public static void PerformBuild()
     {
         try
         {
+            EnsureStagedLoadingScene();
             var scenes = EditorBuildSettings.scenes
                 .Where(s => s.enabled)
                 .Select(s => s.path)
@@ -81,7 +111,7 @@ public static class CrackHouseExtraBuild
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "1.7-extra";
-            PlayerSettings.Android.bundleVersionCode = 20;
+            PlayerSettings.Android.bundleVersionCode = 21;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.crackhouse");
             PlayerSettings.productName = "Raldi's Crackhouse Extra";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;

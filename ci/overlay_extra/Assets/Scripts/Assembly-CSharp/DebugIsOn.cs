@@ -6,6 +6,10 @@ using UnityEngine;
 // toggles it; Start still respects PlayerPrefs "modmenu" (1 by default).
 public class DebugIsOn : MonoBehaviour
 {
+	// True while Extra's cheat/mod menu is open (Time.timeScale == 0).
+	// CrackHouseMobileControls keeps only TAB reachable in that state.
+	public static bool ModMenuOpen { get; private set; }
+
 	public GameObject ModMenu;
 
 	public GameObject DebugText;
@@ -20,6 +24,7 @@ public class DebugIsOn : MonoBehaviour
 
 	private void Start()
 	{
+		ModMenuOpen = false;
 		if (DebugText != null)
 		{
 			DebugText.SetActive(PlayerPrefs.GetInt("modmenu") == 1);
@@ -41,6 +46,11 @@ public class DebugIsOn : MonoBehaviour
 		}
 	}
 
+	private void OnDisable()
+	{
+		ModMenuOpen = false;
+	}
+
 	private void ShowModmenu()
 	{
 		AudioSource[] array = Object.FindObjectsOfType<AudioSource>();
@@ -56,6 +66,7 @@ public class DebugIsOn : MonoBehaviour
 			}
 		}
 		on = true;
+		ModMenuOpen = true;
 		if (ModMenu != null) ModMenu.SetActive(true);
 		Cursor.lockState = CursorLockMode.None;
 		Cursor.visible = true;
@@ -88,6 +99,7 @@ public class DebugIsOn : MonoBehaviour
 			GameControllerScript.current.itemList.SetActive(false);
 		}
 		on = false;
+		ModMenuOpen = false;
 		if (ModMenu != null) ModMenu.SetActive(false);
 		Cursor.lockState = CursorLockMode.Locked;
 		Cursor.visible = false;

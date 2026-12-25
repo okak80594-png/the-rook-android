@@ -10,7 +10,7 @@ public static class CrackHousePortInit
 	{
 		QualitySettings.SetQualityLevel(0, true);
 		QualitySettings.vSyncCount = 0;
-		QualitySettings.antiAliasing = 4;
+		QualitySettings.antiAliasing = 0;
 		Application.targetFrameRate = 90;
 		Application.runInBackground = true;
 		float rd = PlayerPrefs.GetFloat("RenderDistance");

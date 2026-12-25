@@ -17,7 +17,20 @@ public sealed class CrackHouseUiAspectFix : MonoBehaviour
 	private int lastSceneHandle = -999999;
 	private int lastW;
 	private int lastH;
+	private int scansLeft;
 	private float nextPoll;
+
+	internal static void ResetForSceneLoad()
+	{
+		CrackHouseUiAspectFix f = Object.FindObjectOfType<CrackHouseUiAspectFix>();
+		if (f != null)
+		{
+			f.configured.Clear();
+			f.lastSceneHandle = -999999;
+			f.scansLeft = 3;
+			f.nextPoll = 0f;
+		}
+	}
 
 	private void Update()
 	{
@@ -30,10 +43,15 @@ public sealed class CrackHouseUiAspectFix : MonoBehaviour
 			lastW = Screen.width;
 			lastH = Screen.height;
 			configured.Clear();
+			scansLeft = 3;
 			nextPoll = 0f;
 		}
-		if (changed || Time.unscaledTime >= nextPoll)
+		// Scan on scene/screen change and twice more shortly after (to catch
+		// canvases spawned at runtime), then stop. Walking every scene object
+		// every 0.5s forever wasted CPU in School.
+		if (scansLeft > 0 && Time.unscaledTime >= nextPoll)
 		{
+			scansLeft--;
 			nextPoll = Time.unscaledTime + 0.5f;
 			ConfigureScene(active);
 		}

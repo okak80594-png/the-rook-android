@@ -23,6 +23,14 @@ public sealed class CrackHouseUiTouchFix : MonoBehaviour
 
 	private void Update()
 	{
+		// Gameplay has its own CF2 controls / HUD slot hit boxes; don't run
+		// the uGUI menu tap fallback (and don't scan scene Buttons) there.
+		if (CrackHouseMobileControls.GameplayControlsActive)
+		{
+			tracking = false;
+			fingerId = -1;
+			return;
+		}
 		if (UnityEngine.Input.touchCount == 0)
 		{
 			tracking = false;

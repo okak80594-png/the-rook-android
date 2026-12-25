@@ -733,22 +733,39 @@ if dbg and 'Application.targetFrameRate = framerate;' in dbg:
     write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 90;'))
     log('patched DebugScript (forced 90 fps)')
 
-# LoadingScreen: null-safe Update, route loads through direct async helper.
+# LoadingScreen: null-safe Update, route loads through the staged loader.
 ls_path = os.path.join(asm_cs, 'LoadingScreen.cs')
 ls = read_text(ls_path)
 if ls:
-    ls2 = ls.replace('operation = SceneManager.LoadSceneAsync(sceneIndex);\n\t\tyield return null;',
-                     'operation = CrackHouseMobilePatch.BeginSceneLoad(sceneIndex);\n\t\tyield return null;', 1)
-    if 'LoadingLoadSceneInt' in ls2:
-        old_int_tail = 'operation = SceneManager.LoadSceneAsync(sceneIndex);'
-        # replace the remaining direct load call (the int overload)
-        ls2 = ls2.replace(old_int_tail, 'operation = CrackHouseMobilePatch.BeginSceneLoadByIndex(sceneIndex);', 1)
+    old_load = 'operation = SceneManager.LoadSceneAsync(sceneIndex);'
+    ls2 = ls.replace(old_load, 'operation = null;\n\t\tCrackHouseMobilePatch.RequestScene(sceneIndex);')
     ls2 = ls2.replace('if (!operation.isDone)', 'if (operation != null && !operation.isDone)')
     if ls2 != ls:
         write_text(ls_path, ls2)
-        log('patched LoadingScreen (direct async load + null-safe progress)')
+        log('patched LoadingScreen (staged scene request + null-safe progress)')
     else:
         log('WARNING LoadingScreen patch matched nothing')
+
+# Every scene switch goes through the staged loader: destroy old scene roots
+# + UnloadUnusedAssets BEFORE the next heavy (uncompressed) scene loads.
+scene_load_rewrites = 0
+scene_load_files = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s or 'SceneManager.LoadScene' not in s:
+        continue
+    cnt = s.count('SceneManager.LoadScene')
+    ns = s.replace('UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(', 'CrackHouseMobilePatch.RequestScene(')
+    ns = ns.replace('UnityEngine.SceneManagement.SceneManager.LoadScene(', 'CrackHouseMobilePatch.RequestScene(')
+    ns = ns.replace('SceneManager.LoadSceneAsync(', 'CrackHouseMobilePatch.RequestScene(')
+    ns = ns.replace('SceneManager.LoadScene(', 'CrackHouseMobilePatch.RequestScene(')
+    if ns != s:
+        write_text(p, ns)
+        scene_load_rewrites += cnt
+        scene_load_files += 1
+log('scene load rewrites: %d in %d files' % (scene_load_rewrites, scene_load_files))
+if scene_load_rewrites < 60:
+    log('WARNING scene load rewrite count lower than expected (75)')
 
 # MainMenuScript: never lock Hard Mode / Double Trouble behind storyModeWon and
 # always show Ishaan mode (mobile menu bug: Start() relocked both every load).
