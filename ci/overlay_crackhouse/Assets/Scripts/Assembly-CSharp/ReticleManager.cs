@@ -13,7 +13,7 @@ public class ReticleManager : MonoBehaviour
 
 	private void Start()
 	{
-		GameControllerScript gc = Object.FindObjectOfType<GameControllerScript>();
+		GameControllerScript gc = UnityEngine.Object.FindObjectOfType<GameControllerScript>();
 		if (gc != null)
 		{
 			GameControllerScript.current = gc;
