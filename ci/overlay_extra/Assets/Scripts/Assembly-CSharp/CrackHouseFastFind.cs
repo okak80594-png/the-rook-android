@@ -48,7 +48,7 @@ public static class CrackHouseFastFind
 		nextPauseMenu = now;
 	}
 
-	public static PlayerStats PlayerStats()
+	public static PlayerStats CachedPlayerStats()
 	{
 		if (playerStats == null)
 		{

@@ -42,7 +42,7 @@ public class PlayerCosmeticManager : MonoBehaviour
 
 	private void Start()
 	{
-		save = CrackHouseFastFind.PlayerStats();
+		save = CrackHouseFastFind.CachedPlayerStats();
 		if (save != null)
 		{
 			save.TryLoad();
@@ -57,7 +57,7 @@ public class PlayerCosmeticManager : MonoBehaviour
 	{
 		if (save == null)
 		{
-			save = CrackHouseFastFind.PlayerStats();
+			save = CrackHouseFastFind.CachedPlayerStats();
 			if (save != null) save.TryLoad();
 		}
 		if (save == null || save.data == null) return;
@@ -88,7 +88,7 @@ public class PlayerCosmeticManager : MonoBehaviour
 	{
 		if (save == null)
 		{
-			save = CrackHouseFastFind.PlayerStats();
+			save = CrackHouseFastFind.CachedPlayerStats();
 			if (save != null) save.TryLoad();
 		}
 		if (save == null || save.data == null) return;

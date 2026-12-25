@@ -14,7 +14,7 @@ public class PlayerColorImage : MonoBehaviour
 	private void Start()
 	{
 		image = GetComponent<Image>();
-		stats = CrackHouseFastFind.PlayerStats();
+		stats = CrackHouseFastFind.CachedPlayerStats();
 		if (stats != null) stats.TryLoad();
 	}
 
@@ -24,7 +24,7 @@ public class PlayerColorImage : MonoBehaviour
 		if (image == null) return;
 		if (stats == null)
 		{
-			stats = CrackHouseFastFind.PlayerStats();
+			stats = CrackHouseFastFind.CachedPlayerStats();
 			if (stats != null) stats.TryLoad();
 		}
 		if (stats == null || stats.data == null) return;

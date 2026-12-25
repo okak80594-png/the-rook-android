@@ -764,7 +764,7 @@ else:
 fast_find_re = re.compile(
     r'(?:UnityEngine\.)?Object\.FindObjectOfType<(PlayerStats|PlayerScript|GameControllerScript)>\(\)')
 FAST_FIND_MAP = {
-    'PlayerStats': 'CrackHouseFastFind.PlayerStats()',
+    'PlayerStats': 'CrackHouseFastFind.CachedPlayerStats()',
     'PlayerScript': 'CrackHouseFastFind.Player()',
     'GameControllerScript': 'CrackHouseFastFind.CachedGameController()',
 }

@@ -107,7 +107,7 @@ public class SaveFileCreation : MonoBehaviour
 		{
 			return stats;
 		}
-		PlayerStats ps = CrackHouseFastFind.PlayerStats();
+		PlayerStats ps = CrackHouseFastFind.CachedPlayerStats();
 		if (ps == null)
 		{
 			ps = UnityEngine.Object.FindObjectOfType<PlayerStats>();

@@ -96,7 +96,7 @@ public static class SaveLoadManager
 		}
 		try
 		{
-			PlayerStats ps = CrackHouseFastFind.PlayerStats();
+			PlayerStats ps = CrackHouseFastFind.CachedPlayerStats();
 			if (ps != null && ps.showLoadIndication && ps.loadIndication != null)
 			{
 				UnityEngine.Object.Instantiate(ps.loadIndication);

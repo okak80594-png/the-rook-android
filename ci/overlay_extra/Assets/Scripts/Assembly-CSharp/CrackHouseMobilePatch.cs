@@ -512,7 +512,7 @@ public static class CrackHouseMobilePatch
 				PlayerPrefs.SetInt("modmenu", 1);
 				PlayerPrefs.Save();
 			}
-			PlayerStats stats = CrackHouseFastFind.PlayerStats();
+			PlayerStats stats = CrackHouseFastFind.CachedPlayerStats();
 			if (stats != null && stats.data != null && !stats.data.Debug)
 			{
 				stats.data.Debug = true;
@@ -533,7 +533,7 @@ public static class CrackHouseMobilePatch
 			}
 			if (mainMenuScript == null) mainMenuScript = MainMenuScript.current;
 			if (mainMenuScript == null) mainMenuScript = Object.FindObjectOfType<MainMenuScript>();
-			PlayerStats stats = CrackHouseFastFind.PlayerStats();
+			PlayerStats stats = CrackHouseFastFind.CachedPlayerStats();
 			if (mainMenuScript == null && stats == null)
 			{
 				return;

@@ -15,7 +15,7 @@ public class ToggleDebug : MonoBehaviour
 
 	private void Start()
 	{
-		PlayerStats ps = CrackHouseFastFind.PlayerStats();
+		PlayerStats ps = CrackHouseFastFind.CachedPlayerStats();
 		if (ps != null)
 		{
 			if (ps.data == null) ps.data = new PlayerData();
