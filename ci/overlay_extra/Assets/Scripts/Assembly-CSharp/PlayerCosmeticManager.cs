@@ -2,9 +2,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Optimized replacement for Extra's PlayerCosmeticManager: keeps all Extra
-// serialized fields (shirt/pants/eyes/hair/fullHBColor), caches PlayerStats,
-// reuses shared materials instead of leaking a new Material every call, and
-// only updates when a color/cosmetic actually changes.
+// serialized fields, caches PlayerStats, reuses shared materials instead of
+// leaking a new Material on every UpdatePlayerColor call, and only updates
+// when a color/cosmetic actually changes. Extra stores settings as ints
+// (0-255) and PlayerColorsUtil tables as PlayerRGBValue[].
 public class PlayerCosmeticManager : MonoBehaviour
 {
 	public MeshRenderer[] shirt;
@@ -120,24 +121,25 @@ public class PlayerCosmeticManager : MonoBehaviour
 		}
 		ApplyMaterial(ref shirtMat, new Color(r / 255f, g / 255f, b / 255f), shirt);
 		ApplyMaterial(ref pantsMat, new Color(pr / 255f, pg / 255f, pb / 255f), pants);
-		Color eyeCol = Color.white;
+		PlayerRGBValue eyeCol = null;
 		if (PlayerColorsUtil.eyeColors != null && eye >= 0 && eye < PlayerColorsUtil.eyeColors.Length)
 		{
-			Color32 c = PlayerColorsUtil.eyeColors[eye];
-			eyeCol = new Color(c.r / 255f, c.g / 255f, c.b / 255f);
+			eyeCol = PlayerColorsUtil.eyeColors[eye];
 		}
-		ApplyMaterial(ref eyeMat, eyeCol, eyes);
+		Color ec = eyeCol != null ? new Color(eyeCol.r / 255f, eyeCol.g / 255f, eyeCol.b / 255f) : Color.white;
+		ApplyMaterial(ref eyeMat, ec, eyes);
 		if (hair != null)
 		{
-			Color32 hc = new Color32(124, 217, 150, 255);
+			PlayerRGBValue hc = null;
 			if (PlayerColorsUtil.hairColors != null && hairIdx >= 0 && hairIdx < PlayerColorsUtil.hairColors.Length)
 			{
 				hc = PlayerColorsUtil.hairColors[hairIdx];
 			}
+			Color hcol = hc != null ? new Color(hc.r / 255f, hc.g / 255f, hc.b / 255f) : new Color(124f / 255f, 217f / 255f, 150f / 255f);
 			MeshRenderer hr = hair.GetComponent<MeshRenderer>();
 			if (hr != null)
 			{
-				ApplySingle(ref hairMat, new Color(hc.r / 255f, hc.g / 255f, hc.b / 255f), hr);
+				ApplySingle(ref hairMat, hcol, hr);
 			}
 		}
 	}

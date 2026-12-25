@@ -1,0 +1,85 @@
+name: Build CrackHouse Extra Android APK
+
+on:
+  push:
+    branches: [extra-build]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Unity Android build (Extra)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download CrackHouse Extra export release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download extra --repo "$GITHUB_REPOSITORY" --pattern extra_export.7z --dir dl --clobber
+          SEVEN=$(find dl -type f -name '*.7z' | head -1)
+          find dl -type f -printf '%s %p\n'
+          test -n "$SEVEN"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full > /dev/null
+          rm -rf /tmp/exp ExportedProject
+          mkdir -p /tmp/exp
+          7z x -y "$SEVEN" -o/tmp/exp > /dev/null
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export project root: $ROOT"
+          mv "$ROOT" ExportedProject
+          ls ExportedProject
+          df -h / | tail -1
+
+      - name: Pull Unity image
+        run: docker pull unityci/editor:ubuntu-2022.3.62f3-android-3
+
+      - name: Fetch Unity packages
+        run: |
+          mkdir -p pkgcache
+          docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash -c 'for p in com.unity.ugui; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
+          for p in pkgcache/com.unity.*; do echo "== $p"; grep -m1 '"version"' "$p/package.json" || ls "$p" | head -5; done
+          python3 ci/crackhouse_fetch_pkgs.py pkgcache
+          ls pkgcache
+
+      - name: Prepare project
+        run: python3 ci/crackhouse_extra_prepare.py ExportedProject pkgcache
+
+      - name: Activate license, build, return license
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          BUILD_METHOD: CrackHouseExtraBuild.PerformBuild
+        run: |
+          timeout 175m docker run --rm --shm-size=2g \
+            -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
+            -v "$GITHUB_WORKSPACE":/project \
+            -w /project \
+            unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash /project/ci/inner-build.sh
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crackhouse-extra-apk
+          path: ExportedProject/build/Android/*.apk
+          if-no-files-found: warn
+          retention-days: 14

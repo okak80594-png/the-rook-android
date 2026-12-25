@@ -1,44 +1,33 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Profiling;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Runtime-only glue for the CrackHouse mobile port:
+// Runtime-only glue for Raldi's CrackHouse Extra on Android:
 //  - CF2 is the only touch controls layer
 //  - forces EventSystem/StandaloneInputModule so UI buttons & toggles work
-//  - forced 70 FPS target, full-resolution textures
-//  - Debug Menu unlocked from the start (Debug toggle visible + on), and the
-//    original Bolt graph on "Mod Menu Handler" replaced by equivalent code
-//    (Debug toggle -> gc.ENABLED + Modmenu root, Tab -> Mod menu 2 + mute).
+//  - forced 70 FPS target, full-resolution textures, shadows/lights trimmed
+//  - high-latency cameras (CameraAboveLayer / post-processing) disabled
+//  - Extra debug unlock kept alive: PlayerData.Debug=true, PlayerPrefs
+//    "modmenu"=1, Ishaan mode + story-locked menu buttons unlocked
+//  - scene-load + menu + lowMemory Resources.UnloadUnusedAssets cleanup
 public static class CrackHouseMobilePatch
 {
 	private static bool hooked;
+	private static bool lowMemoryHooked;
 	private static CrackHouseMobileRuntimeRunner runner;
 
 	private static bool eventSystemFixed;
 	private static float nextLegacyPoll;
+	private static int legacyChecks;
 
-	private static GameControllerScript gc;
-	private static Toggle debugToggle;
-	private static GameObject modMenuRoot;
-	private static GameObject modMenu2;
-	private static GameObject debugInfo;
-	private static GameObject debugHint;
-	private static bool debugListenerAttached;
-	private static bool debugAutoEnabled;
-	private static float nextDebugSearch;
 	private static float nextMenuPoll;
 	private static float menuUnlockUntil;
-	private static bool sceneLoadInProgress;
-	private static Transform pauseMenuTransform;
-	private static Transform modMenuTransform;
-	private static Transform modMenuHandlerTransform;
-	private static int debugSceneHandle = -999999;
-	private static int debugScanAttempts;
-	private static bool debugHandlerDisabled;
-	private static int legacyChecks;
 	private static MainMenuScript mainMenuScript;
+	private static float nextDebugEnsure;
+	private static bool sceneLoadInProgress;
 
 	private static float nextFpsPoll;
 	private static float nextCameraGuard;
@@ -46,12 +35,15 @@ public static class CrackHouseMobilePatch
 	private static int heartbeatCount;
 
 	private static readonly List<Camera> extraCameras = new List<Camera>();
-
 	private static Camera finaleCamera;
 	private static AudioListener finaleListener;
 	private static Animator finaleAnimator;
 	private static bool finaleReleased;
-	private static int hudFixedScene = -999999;
+
+	private static float nextSceneCleanup;
+	private static int pendingCleanups;
+	private static float nextMenuCleanup;
+	private static AsyncOperation cleanupOp;
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 	private static void Init()
@@ -61,10 +53,27 @@ public static class CrackHouseMobilePatch
 			SceneManager.sceneLoaded += OnSceneLoaded;
 			hooked = true;
 		}
+		if (!lowMemoryHooked)
+		{
+			Application.lowMemory += OnLowMemory;
+			lowMemoryHooked = true;
+		}
 		EnsureRunner();
 		ApplyFrameRate();
 		ResetSceneState();
 		Apply();
+	}
+
+	private static void OnLowMemory()
+	{
+		try
+		{
+			CrackHouseCrashGuard.Note("lowMemory event");
+		}
+		catch (System.Exception)
+		{
+		}
+		DoMemoryCleanup(true);
 	}
 
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -146,39 +155,27 @@ public static class CrackHouseMobilePatch
 	{
 		eventSystemFixed = false;
 		nextLegacyPoll = 0f;
-		gc = null;
-		debugToggle = null;
-		modMenuRoot = null;
-		modMenu2 = null;
-		debugInfo = null;
-		debugHint = null;
-		debugListenerAttached = false;
-		debugAutoEnabled = false;
-		debugHandlerDisabled = false;
-		debugScanAttempts = 0;
-		debugSceneHandle = -999999;
-		pauseMenuTransform = null;
-		modMenuTransform = null;
-		modMenuHandlerTransform = null;
-		mainMenuScript = null;
 		legacyChecks = 0;
-		nextDebugSearch = 0f;
 		nextMenuPoll = 0f;
 		// Keep re-applying the menu unlocks for 3 seconds after the scene
 		// loads so MainMenuScript.Start() can never leave modes locked.
 		menuUnlockUntil = Time.unscaledTime + 3f;
+		mainMenuScript = null;
 		extraCameras.Clear();
 		finaleCamera = null;
 		finaleListener = null;
 		finaleAnimator = null;
 		finaleReleased = false;
-		hudFixedScene = -999999;
 		CrackHouseFastFind.Reset();
 		CrackHouseMobileInput.ClearAll();
 		nextFpsPoll = 0f;
 		nextCameraGuard = 0f;
 		heartbeatCount = 0;
 		nextHeartbeat = Time.unscaledTime + 1f;
+		nextDebugEnsure = Time.unscaledTime + 0.25f;
+		nextSceneCleanup = Time.unscaledTime + 2f;
+		pendingCleanups = 2;
+		nextMenuCleanup = Time.unscaledTime + 20f;
 	}
 
 	private static void EnsureRunner()
@@ -241,7 +238,7 @@ public static class CrackHouseMobilePatch
 							MonoBehaviour mb = camComps[j];
 							if (mb == null || !mb.enabled) continue;
 							string tn = mb.GetType().Name;
-							if (tn == "PostProcessLayer" || tn == "CameraFOVFollower")
+							if (tn == "PostProcessLayer" || tn == "PostProcessVolume" || tn == "CameraFOVFollower")
 							{
 								mb.enabled = false;
 							}
@@ -465,6 +462,7 @@ public static class CrackHouseMobilePatch
 			nextFpsPoll = Time.unscaledTime + 1f;
 			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
 			if (Application.targetFrameRate != 70) Application.targetFrameRate = 70;
+			if (QualitySettings.masterTextureLimit != 0) QualitySettings.masterTextureLimit = 0;
 		}
 		GuardFinaleCamera();
 		if (Time.unscaledTime >= nextCameraGuard)
@@ -481,11 +479,10 @@ public static class CrackHouseMobilePatch
 			nextHeartbeat = Time.unscaledTime + 1f;
 			heartbeatCount++;
 			string aliveScene = SceneManager.GetActiveScene().name;
-			if (aliveScene != "MainMenu")
-			{
-				int fps = Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime));
-				CrackHouseCrashGuard.Note("alive " + aliveScene + " +" + heartbeatCount + "s frame=" + Time.frameCount + " fps~" + fps);
-			}
+			int fps = Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime));
+			long memMb = 0;
+			try { memMb = Profiler.GetTotalAllocatedMemoryLong() / (1024L * 1024L); } catch (System.Exception) { }
+			CrackHouseCrashGuard.Note("alive " + aliveScene + " +" + heartbeatCount + "s frame=" + Time.frameCount + " fps~" + fps + " mem=" + memMb + "MB");
 		}
 		if (legacyChecks < 3 && Time.unscaledTime >= nextLegacyPoll)
 		{
@@ -493,234 +490,37 @@ public static class CrackHouseMobilePatch
 			legacyChecks++;
 			DisableLegacyMobileControls();
 		}
-		if (Time.unscaledTime >= nextDebugSearch)
+		if (Time.unscaledTime >= nextDebugEnsure)
 		{
-			nextDebugSearch = Time.unscaledTime + 0.5f;
-			PollDebugMenu();
+			nextDebugEnsure = Time.unscaledTime + 1f;
+			EnsureDebugState();
 		}
 		if (Time.unscaledTime <= menuUnlockUntil && Time.unscaledTime >= nextMenuPoll)
 		{
 			nextMenuPoll = Time.unscaledTime + 0.15f;
 			UnlockMenuModes();
 		}
-		HandleTab();
+		CleanupTick();
 	}
 
-	private static void ScanDebugScene(Scene scene)
+	private static void EnsureDebugState()
 	{
-		if (!scene.IsValid() || !scene.isLoaded)
+		try
 		{
-			return;
-		}
-		GameObject[] roots = scene.GetRootGameObjects();
-		for (int i = 0; i < roots.Length; i++)
-		{
-			GameObject root = roots[i];
-			if (root != null)
+			if (PlayerPrefs.GetInt("modmenu", 1) != 1)
 			{
-				ScanDebugTransform(root.transform);
+				PlayerPrefs.SetInt("modmenu", 1);
+				PlayerPrefs.Save();
+			}
+			PlayerStats stats = CrackHouseFastFind.PlayerStats();
+			if (stats != null && stats.data != null && !stats.data.Debug)
+			{
+				stats.data.Debug = true;
 			}
 		}
-	}
-
-	private static void ScanDebugTransform(Transform t)
-	{
-		if (t == null)
+		catch (System.Exception)
 		{
-			return;
 		}
-		string n = t.name;
-		if (pauseMenuTransform == null && n == "PauseMenu")
-		{
-			pauseMenuTransform = t;
-		}
-		else if (modMenuTransform == null && n == "Modmenu")
-		{
-			modMenuTransform = t;
-		}
-		else if (modMenuHandlerTransform == null && n == "Mod Menu Handler")
-		{
-			modMenuHandlerTransform = t;
-		}
-		if (pauseMenuTransform != null && modMenuTransform != null && modMenuHandlerTransform != null)
-		{
-			return;
-		}
-		int count = t.childCount;
-		for (int i = 0; i < count; i++)
-		{
-			ScanDebugTransform(t.GetChild(i));
-			if (pauseMenuTransform != null && modMenuTransform != null && modMenuHandlerTransform != null)
-			{
-				return;
-			}
-		}
-	}
-
-	private static void PollDebugMenu()
-	{
-		Scene scene = SceneManager.GetActiveScene();
-		if (scene.name != "School" && scene.name != "NeilHouse")
-		{
-			return;
-		}
-		if (gc == null)
-		{
-			gc = CrackHouseFastFind.CachedGameController();
-		}
-		if (gc == null)
-		{
-			return;
-		}
-		if (scene.handle != debugSceneHandle)
-		{
-			debugSceneHandle = scene.handle;
-			debugScanAttempts = 0;
-			pauseMenuTransform = null;
-			modMenuTransform = null;
-			modMenuHandlerTransform = null;
-			debugToggle = null;
-		}
-		if (scene.name == "School" && hudFixedScene != scene.handle && gc.slots != null)
-		{
-			if (TryFixHud(gc))
-			{
-				hudFixedScene = scene.handle;
-			}
-		}
-		if (debugScanAttempts < 4 && (pauseMenuTransform == null || modMenuTransform == null || modMenuHandlerTransform == null))
-		{
-			debugScanAttempts++;
-			ScanDebugScene(scene);
-		}
-
-		if (debugToggle == null && pauseMenuTransform != null)
-		{
-			Transform dbg = pauseMenuTransform.Find("Debug");
-			if (dbg != null)
-			{
-				debugToggle = dbg.GetComponent<Toggle>();
-				if (!dbg.gameObject.activeSelf)
-				{
-					dbg.gameObject.SetActive(true);
-				}
-			}
-			Transform hintT = pauseMenuTransform.Find("Debug hint");
-			if (hintT != null && hintT.gameObject.activeSelf)
-			{
-				hintT.gameObject.SetActive(false);
-			}
-		}
-
-		if (modMenuRoot == null && modMenuTransform != null)
-		{
-			modMenuRoot = modMenuTransform.gameObject;
-			Transform md2 = modMenuTransform.Find("DebugModeText/Mod menu 2");
-			if (md2 != null) modMenu2 = md2.gameObject;
-			Transform info = modMenuTransform.Find("DebugModeText/Info");
-			if (info != null) debugInfo = info.gameObject;
-		}
-
-		// Disable only the original Tab/Debug-toggle Bolt FlowMachine on the
-		// "Mod Menu Handler" object; the mod menu buttons' own graphs stay alive.
-		if (!debugHandlerDisabled && modMenuHandlerTransform != null)
-		{
-			MonoBehaviour[] comps = modMenuHandlerTransform.GetComponents<MonoBehaviour>();
-			for (int i = 0; i < comps.Length; i++)
-			{
-				MonoBehaviour mb = comps[i];
-				if (mb != null && mb.GetType().Name == "FlowMachine")
-				{
-					mb.enabled = false;
-				}
-			}
-			debugHandlerDisabled = true;
-		}
-		if (!debugListenerAttached && debugToggle != null)
-		{
-			debugToggle.onValueChanged.AddListener(OnDebugToggleChanged);
-			debugListenerAttached = true;
-		}
-
-		if (debugToggle != null)
-		{
-			if (!debugToggle.interactable) debugToggle.interactable = true;
-			if (!debugToggle.gameObject.activeSelf) debugToggle.gameObject.SetActive(true);
-
-			// Force the Debug toggle ON once per scene so the mod menu is ready
-			// from the start (Debug Menu unlocked on launch).
-			if (!debugAutoEnabled)
-			{
-				debugAutoEnabled = true;
-				if (!debugToggle.isOn)
-				{
-					debugToggle.isOn = true;
-				}
-				ApplyDebugState(debugToggle.isOn);
-			}
-			else if (debugToggle.isOn != gc.ENABLED)
-			{
-				ApplyDebugState(debugToggle.isOn);
-			}
-		}
-	}
-
-	private static bool TryFixHud(GameControllerScript controller)
-	{
-		if (controller == null || controller.slots == null)
-		{
-			return false;
-		}
-		Transform root = controller.slots.transform;
-		Transform panel = root.Find("ItemSlots");
-		if (panel != null)
-		{
-			RectTransform rt = panel.GetComponent<RectTransform>();
-			if (rt != null)
-			{
-				rt.anchorMin = new Vector2(0f, 0.5f);
-				rt.anchorMax = new Vector2(0f, 0.5f);
-				rt.pivot = new Vector2(0f, 0.5f);
-				rt.anchoredPosition = new Vector2(-136f, 32.9f);
-				rt.sizeDelta = new Vector2(312f, 64f);
-			}
-			Image img = panel.GetComponent<Image>();
-			if (img != null)
-			{
-				img.color = new Color(0.06f, 0.06f, 0.06f, 0.55f);
-				img.raycastTarget = false;
-			}
-		}
-		Transform row = root.Find("Slots");
-		if (row != null)
-		{
-			for (int i = 0; i < 5; i++)
-			{
-				Transform slot = row.Find("ItemSlot" + i);
-				if (slot == null) continue;
-				RectTransform srt = slot.GetComponent<RectTransform>();
-				if (srt == null) continue;
-				srt.anchorMin = new Vector2(0f, 0.5f);
-				srt.anchorMax = new Vector2(0f, 0.5f);
-				srt.pivot = new Vector2(0f, 0.5f);
-				srt.sizeDelta = new Vector2(46f, 46f);
-				srt.anchoredPosition = new Vector2(-71.4f + i * 59.2f, 28.5f);
-			}
-		}
-		for (int i = 0; i < 5; i++)
-		{
-			Transform bg = root.Find("ItemBG" + i);
-			if (bg == null) continue;
-			RectTransform brt = bg.GetComponent<RectTransform>();
-			if (brt == null) continue;
-			brt.anchorMin = new Vector2(0f, 0.5f);
-			brt.anchorMax = new Vector2(0f, 0.5f);
-			brt.pivot = new Vector2(0f, 0.5f);
-			brt.sizeDelta = new Vector2(51f, 48f);
-			brt.anchoredPosition = new Vector2(-124.5f + i * 59.2f, 32.9f);
-		}
-		CrackHouseCrashGuard.Note("HUD normalized");
-		return true;
 	}
 
 	private static void UnlockMenuModes()
@@ -731,53 +531,45 @@ public static class CrackHouseMobilePatch
 			{
 				return;
 			}
+			if (mainMenuScript == null) mainMenuScript = MainMenuScript.current;
 			if (mainMenuScript == null) mainMenuScript = Object.FindObjectOfType<MainMenuScript>();
-			MainMenuScript mms = mainMenuScript;
 			PlayerStats stats = CrackHouseFastFind.PlayerStats();
-			if (mms == null && stats == null)
+			if (mainMenuScript == null && stats == null)
 			{
 				return;
 			}
-			// Unlock Ishaan mode (needed by GameControllerScript.StartGame) without
-			// touching completion flags/badges (storyModeWon, beatHardMode, theEnd).
+			// Unlock Ishaan mode without touching completion flags/badges
+			// (storyModeWon, beatHardMode, theEnd).
 			if (stats != null && stats.data != null && !stats.data.ishaanModeUnlocked)
 			{
 				stats.data.ishaanModeUnlocked = true;
-				stats.Save();
 			}
-			if (mms != null)
+			if (mainMenuScript != null)
 			{
-				if (mms.hardModeButton != null)
+				MainMenuScript mms = mainMenuScript;
+				if (mms.grayOutBeforeStoryComplete != null)
 				{
-					for (int i = 0; i < mms.hardModeButton.Length; i++)
+					for (int i = 0; i < mms.grayOutBeforeStoryComplete.Length; i++)
 					{
-						Button b = mms.hardModeButton[i];
+						Button b = mms.grayOutBeforeStoryComplete[i];
 						if (b == null) continue;
 						if (!b.interactable) b.interactable = true;
 						Image img = b.GetComponent<Image>();
 						if (img != null && img.color != Color.white) img.color = Color.white;
-					}
-				}
-				if (mms.hardModeDesc != null)
-				{
-					for (int i = 0; i < mms.hardModeDesc.Length; i++)
-					{
-						if (mms.hardModeDesc[i] == null) continue;
-						if (i == 0)
+						if (b.transform.childCount > 0)
 						{
-							if (mms.hardModeDesc[i].text != "Can you beat Raldi's hardest challenge yet?")
-								mms.hardModeDesc[i].text = "Can you beat Raldi's hardest challenge yet?";
-						}
-						else if (i == 1)
-						{
-							string dt = "10/10...\nDo you have what it takes?";
-							if (mms.hardModeDesc[i].text != dt) mms.hardModeDesc[i].text = dt;
+							Image ci = b.transform.GetChild(0).GetComponent<Image>();
+							if (ci != null && ci.color != Color.white) ci.color = Color.white;
 						}
 					}
 				}
 				if (mms.ishaanMode != null && !mms.ishaanMode.activeSelf)
 				{
 					mms.ishaanMode.SetActive(true);
+				}
+				if (mms.collIshaan != null && !mms.collIshaan.activeSelf)
+				{
+					mms.collIshaan.SetActive(true);
 				}
 				if (mms.hardRecordText != null && !mms.hardRecordText.activeSelf)
 				{
@@ -790,66 +582,38 @@ public static class CrackHouseMobilePatch
 		}
 	}
 
-	private static void OnDebugToggleChanged(bool isOn)
+	private static void CleanupTick()
 	{
-		ApplyDebugState(isOn);
-	}
-
-	private static void ApplyDebugState(bool isOn)
-	{
-		if (gc != null)
+		if (pendingCleanups > 0 && Time.unscaledTime >= nextSceneCleanup)
 		{
-			gc.ENABLED = isOn;
+			pendingCleanups--;
+			DoMemoryCleanup(false);
+			nextSceneCleanup = Time.unscaledTime + 1.5f;
 		}
-		if (modMenuRoot != null)
+		string sc = SceneManager.GetActiveScene().name;
+		if ((sc == "MainMenu" || sc == "SaveFileSelection") && Time.unscaledTime >= nextMenuCleanup)
 		{
-			if (modMenuRoot.activeSelf != isOn)
-			{
-				modMenuRoot.SetActive(isOn);
-			}
-		}
-		if (!isOn && modMenu2 != null && modMenu2.activeSelf)
-		{
-			modMenu2.SetActive(false);
+			nextMenuCleanup = Time.unscaledTime + 30f;
+			DoMemoryCleanup(false);
 		}
 	}
 
-	private static void HandleTab()
+	private static void DoMemoryCleanup(bool aggressive)
 	{
-		if (!CrackHouseMobileInput.ActionDown("Tab"))
+		try
 		{
-			return;
-		}
-		if (debugToggle == null || !debugToggle.isOn || gc == null)
-		{
-			return;
-		}
-		if (!gc.ShowDebug)
-		{
-			return;
-		}
-		PlayerScript ps = CrackHouseFastFind.Player();
-		if (ps != null && ps.inNotebook)
-		{
-			return;
-		}
-		if (modMenu2 == null)
-		{
-			return;
-		}
-		if (!modMenu2.activeSelf)
-		{
-			modMenu2.SetActive(true);
-			gc.mute();
-		}
-		else
-		{
-			modMenu2.SetActive(false);
-			gc.unmute();
-			if (debugInfo != null && debugInfo.activeSelf)
+			if (aggressive)
 			{
-				debugInfo.SetActive(false);
+				System.GC.Collect();
 			}
+			if (cleanupOp == null || cleanupOp.isDone)
+			{
+				cleanupOp = Resources.UnloadUnusedAssets();
+			}
+			CrackHouseCrashGuard.Note("memory cleanup" + (aggressive ? " (lowMemory)" : ""));
+		}
+		catch (System.Exception)
+		{
 		}
 	}
 }

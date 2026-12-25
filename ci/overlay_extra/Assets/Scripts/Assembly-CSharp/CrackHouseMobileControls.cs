@@ -5,9 +5,10 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Control Freak 2 runtime bootstrap for Raldi's CrackHouse Modded.
-// CF2-Rig prefab is used AS-IS. Adds touch bridged input, HUD slot taps and
-// on-screen DROP / TAB buttons (IMGUI drawn, touch-zone handled).
+// Control Freak 2 runtime bootstrap for Raldi's CrackHouse Extra.
+// CF2-Rig prefab is used AS-IS. Adds touch bridged input, Extra HUD slot taps
+// (ItemManager.itemSlot/itemBGS, swapped to basic arrays in basics mode) and
+// on-screen TAB / DROP / MAP buttons (IMGUI drawn, touch-zone handled).
 [DefaultExecutionOrder(-10000)]
 public sealed class CrackHouseMobileControls : MonoBehaviour
 {
@@ -36,9 +37,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private float nextVisibilityPoll;
 	private GameControllerScript gc;
 	private PlayerMovementScript pm;
-	private Camera minimapCam;
 	private Camera playerDisplayCam;
-	private int minimapFrames;
 	private float nextDisplayCamSearch;
 	private readonly HashSet<int> activeTouches = new HashSet<int>();
 	private readonly List<int> staleTouches = new List<int>();
@@ -451,6 +450,29 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		return new Rect(Screen.width - h * 2.2f, Screen.height - h * 2.4f, h * 1.5f, h);
 	}
 
+	private Rect MapRect()
+	{
+		// MAP goes above Look Behind (bottom-left of the button cluster).
+		if (lookBehindTb != null)
+		{
+			Rect lb = ButtonGuiRect(lookBehindTb, 1f);
+			if (lb.width > 0f && lb.height > 0f)
+			{
+				return AboveGuiRect(lb, 0.88f, 0.16f);
+			}
+		}
+		if (runTb != null)
+		{
+			Rect run = ButtonGuiRect(runTb, 1f);
+			if (run.width > 0f && run.height > 0f)
+			{
+				return AboveGuiRect(run, 1f, 0.18f);
+			}
+		}
+		float h = Screen.height * 0.09f;
+		return new Rect(Screen.width - h * 5.0f, Screen.height - h * 2.4f, h * 1.5f, h);
+	}
+
 	private Rect TabRect()
 	{
 		// TAB goes above SPACE (the Use button), DROP above Run (L SHIFT).
@@ -490,6 +512,10 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		{
 			return "Drop";
 		}
+		if (ContainsGuiPoint(MapRect(), touchPos))
+		{
+			return "Map";
+		}
 		return null;
 	}
 
@@ -526,7 +552,6 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			directPause = false;
 			directLook = false;
 			nextVisibilityPoll = 0f;
-			minimapFrames = 0;
 			playerDisplayCam = null;
 			nextDisplayCamSearch = 0f;
 		}
@@ -549,14 +574,6 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			else
 			{
 				pm = null;
-			}
-			if (gc != null)
-			{
-				minimapCam = gc.minimapCamera;
-			}
-			else
-			{
-				minimapCam = null;
 			}
 			if (playerDisplayCam != null && !playerDisplayCam.gameObject.activeInHierarchy)
 			{
@@ -588,14 +605,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		{
 			return;
 		}
-		// Minimap is a static overview: render it a few times, then freeze it.
-		// Player portrait only needs a low refresh rate.
-		if (minimapCam != null)
-		{
-			if (minimapFrames < 6) minimapFrames++;
-			bool on = minimapFrames <= 4;
-			if (minimapCam.enabled != on) minimapCam.enabled = on;
-		}
+		// Extra's PlayerDisplayCamera renders the HUD/portrait preview; it only
+		// needs a low refresh rate and is idle on the other 19 of 20 frames.
 		if (playerDisplayCam != null)
 		{
 			bool on = (Time.frameCount % 20) == 0;
@@ -625,7 +636,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 				if (slot >= 0)
 				{
 					slotTouches.Add(id);
-					SelectSlot(gc, slot);
+					SelectSlot(ResolveItemManager(), slot);
 					continue;
 				}
 			}
@@ -773,11 +784,24 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		return screenPos.x >= xMin - px && screenPos.x <= xMax + px && screenPos.y >= yMin - py && screenPos.y <= yMax + py;
 	}
 
+	private ItemManager ResolveItemManager()
+	{
+		if (gc != null && gc.itemManager != null)
+		{
+			return gc.itemManager;
+		}
+		return CrackHouseFastFind.ItemManager();
+	}
+
 	private int FindSlotAt(Vector2 screenPos)
 	{
 		if (gc == null) return -1;
-		Image[] icons = gc.itemSlot;
-		RawImage[] bgs = gc.itemBGS;
+		ItemManager im = ResolveItemManager();
+		if (im == null) return -1;
+		// Extra swaps itemSlot/itemBGS to basicitemSlot/basicitemBGS in
+		// "back to the basics" mode, so read the live arrays.
+		Image[] icons = im.itemSlot;
+		RawImage[] bgs = im.itemBGS;
 		int ni = icons != null ? icons.Length : 0;
 		int nb = bgs != null ? bgs.Length : 0;
 		int n = Mathf.Min(Mathf.Max(ni, nb), 10);
@@ -795,18 +819,22 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		return -1;
 	}
 
-	private static void SelectSlot(GameControllerScript controller, int slotIndex)
+	private static void SelectSlot(ItemManager im, int slotIndex)
 	{
-		if (controller == null || slotIndex < 0)
+		if (im == null || slotIndex < 0 || !im.allowItemSwitch || Time.timeScale == 0f)
 		{
 			return;
 		}
-		if (controller.item != null && slotIndex >= controller.item.Length)
+		if (im.item != null && slotIndex >= im.item.Length)
 		{
 			return;
 		}
-		controller.itemSelected = slotIndex;
-		controller.UpdateItemSelection();
+		if (im.itemSelected == slotIndex)
+		{
+			return;
+		}
+		im.itemSelected = slotIndex;
+		im.UpdateItemSelection();
 	}
 
 	private static bool TouchInButton(TouchButton tb, Vector2 pos)
@@ -822,6 +850,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private void LateUpdate()
 	{
 		CrackHouseMobileInput.BeginFrame();
+		UpdateMousePosition();
 
 		if (rigGo == null || !rigGo.activeSelf || panel == null)
 		{
@@ -832,6 +861,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		Vector2 move = joystick != null ? joystick.GetVector() : new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
 		CrackHouseMobileInput.SetMove(move);
 		CrackHouseMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
+		CrackHouseMobileInput.LookDeltaY = CF2Input.GetAxis("Mouse Y") * LookGain;
 
 		directInteract = false;
 		directUse = false;
@@ -839,10 +869,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		directLook = false;
 		bool directDrop = false;
 		bool directTab = false;
+		bool directMap = false;
 		foreach (KeyValuePair<int, string> kv in uiTouches)
 		{
 			if (kv.Value == "Tab") directTab = true;
 			else if (kv.Value == "Drop") directDrop = true;
+			else if (kv.Value == "Map") directMap = true;
 		}
 
 		int tc = Input.touchCount;
@@ -916,6 +948,25 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		CrackHouseMobileInput.SetAction("Pause", directPause || (pauseTb != null && pauseTb.Pressed()));
 		CrackHouseMobileInput.SetAction("Drop", directDrop);
 		CrackHouseMobileInput.SetAction("Tab", directTab);
+		CrackHouseMobileInput.SetAction("Map", directMap);
+	}
+
+	private static void UpdateMousePosition()
+	{
+		// Legacy Input.mousePosition is rewritten to CrackHouseMobileInput.mousePosition
+		// (ColorPicker, custom cursor, drag windows, menus). simulateMouseWithTouches
+		// is off, so track the active finger directly.
+		int tc = Input.touchCount;
+		for (int i = 0; i < tc; i++)
+		{
+			Touch t = Input.GetTouch(i);
+			if (t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled)
+			{
+				CrackHouseMobileInput.mousePosition = new Vector3(t.position.x, t.position.y, 0f);
+				return;
+			}
+		}
+		CrackHouseMobileInput.mousePosition = Input.mousePosition;
 	}
 
 	private void OnGUI()
@@ -926,15 +977,19 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		}
 		Rect tab = TabRect();
 		Rect drop = DropRect();
+		Rect map = MapRect();
 		bool tabPressed = false;
 		bool dropPressed = false;
+		bool mapPressed = false;
 		foreach (KeyValuePair<int, string> kv in uiTouches)
 		{
 			if (kv.Value == "Tab") tabPressed = true;
 			else if (kv.Value == "Drop") dropPressed = true;
+			else if (kv.Value == "Map") mapPressed = true;
 		}
 		DrawButton(tab, "TAB", tabPressed);
 		DrawButton(drop, "DROP", dropPressed);
+		DrawButton(map, "MAP", mapPressed);
 	}
 
 	private static GUIStyle labelStyle;
