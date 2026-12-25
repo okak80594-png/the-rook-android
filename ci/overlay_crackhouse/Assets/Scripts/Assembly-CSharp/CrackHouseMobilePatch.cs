@@ -11,9 +11,11 @@ using UnityEngine.UI;
 //  - Debug Menu unlocked from the start (Debug toggle visible + on), and the
 //    original Bolt graph on "Mod Menu Handler" replaced by equivalent code
 //    (Debug toggle -> gc.ENABLED + Modmenu root, Tab -> Mod menu 2 + mute).
+//  - staged scene loading (unload old scene before loading the next) + lowMemory cleanup.
 public static class CrackHouseMobilePatch
 {
 	private static bool hooked;
+	private static bool lowMemoryHooked;
 	private static CrackHouseMobileRuntimeRunner runner;
 
 	private static bool eventSystemFixed;
@@ -30,7 +32,6 @@ public static class CrackHouseMobilePatch
 	private static float nextDebugSearch;
 	private static float nextMenuPoll;
 	private static float menuUnlockUntil;
-	private static bool sceneLoadInProgress;
 	private static Transform pauseMenuTransform;
 	private static Transform modMenuTransform;
 	private static Transform modMenuHandlerTransform;
@@ -61,15 +62,42 @@ public static class CrackHouseMobilePatch
 			SceneManager.sceneLoaded += OnSceneLoaded;
 			hooked = true;
 		}
+		if (!lowMemoryHooked)
+		{
+			Application.lowMemory += OnLowMemory;
+			lowMemoryHooked = true;
+		}
 		EnsureRunner();
 		ApplyFrameRate();
 		ResetSceneState();
 		Apply();
 	}
 
+	private static void OnLowMemory()
+	{
+		try
+		{
+			CrackHouseCrashGuard.Note("lowMemory event");
+		}
+		catch (System.Exception)
+		{
+		}
+		// While a staged load is between scenes the loader already runs
+		// GC + UnloadUnusedAssets; don't compete with it.
+		if (CrackHouseSceneLoader.IsBusy)
+		{
+			return;
+		}
+		DoMemoryCleanup(true);
+	}
+
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
 	{
-		sceneLoadInProgress = false;
+		if (CrackHouseSceneLoader.IsTransitionScene(scene.name))
+		{
+			CrackHouseCrashGuard.Note("OnSceneLoaded (transition scene): " + scene.name);
+			return;
+		}
 		try { Application.backgroundLoadingPriority = ThreadPriority.BelowNormal; } catch (System.Exception) { }
 		CrackHouseCrashGuard.Note("OnSceneLoaded begin: " + scene.name);
 		EnsureRunner();
@@ -80,32 +108,48 @@ public static class CrackHouseMobilePatch
 		CrackHouseCrashGuard.Note("Apply done: " + scene.name);
 	}
 
-	// Called by LoadingScreen when a scene load is requested. Always use the
-	// normal single-scene async load; no additive preloading in the main menu.
-	// Ignore duplicate requests (double taps on slow loading screens used to
-	// start two overlapping LoadSceneAsync calls and crash).
-	public static AsyncOperation BeginSceneLoad(string sceneName)
+	// Called by every scene load in the game (LoadingScreen, direct
+	// LoadScene/LoadSceneAsync calls). The request is queued and handled by
+	// CrackHouseLoadingOverlay: old scene roots are destroyed and
+	// Resources.UnloadUnusedAssets completes before the next scene loads.
+	public static void RequestScene(string sceneName)
 	{
-		if (sceneLoadInProgress)
-		{
-			return null;
-		}
-		sceneLoadInProgress = true;
-		CrackHouseCrashGuard.Note("BeginSceneLoad: " + sceneName);
-		try { Application.backgroundLoadingPriority = ThreadPriority.High; } catch (System.Exception) { }
-		return SceneManager.LoadSceneAsync(sceneName);
+		CrackHouseSceneLoader.Request(sceneName);
 	}
 
-	public static AsyncOperation BeginSceneLoadByIndex(int buildIndex)
+	public static void RequestScene(int buildIndex)
 	{
-		if (sceneLoadInProgress)
-		{
-			return null;
-		}
-		sceneLoadInProgress = true;
-		CrackHouseCrashGuard.Note("BeginSceneLoadByIndex: " + buildIndex);
-		try { Application.backgroundLoadingPriority = ThreadPriority.High; } catch (System.Exception) { }
-		return SceneManager.LoadSceneAsync(buildIndex);
+		CrackHouseSceneLoader.Request(buildIndex);
+	}
+
+	// Drops every persistent reference into the old scene before its roots are
+	// destroyed so UnloadUnusedAssets can actually free the old textures.
+	internal static void PrepareForSceneLoad()
+	{
+		gc = null;
+		debugToggle = null;
+		modMenuRoot = null;
+		modMenu2 = null;
+		debugInfo = null;
+		debugHint = null;
+		pauseMenuTransform = null;
+		modMenuTransform = null;
+		modMenuHandlerTransform = null;
+		debugListenerAttached = false;
+		debugAutoEnabled = false;
+		debugHandlerDisabled = false;
+		debugScanAttempts = 0;
+		debugSceneHandle = -999999;
+		mainMenuScript = null;
+		extraCameras.Clear();
+		finaleCamera = null;
+		finaleListener = null;
+		finaleAnimator = null;
+		finaleReleased = false;
+		eventSystemFixed = false;
+		CrackHouseFastFind.Reset();
+		CrackHouseMobileInput.ClearAll();
+		CrackHouseMobileControls.ResetForSceneLoad();
 	}
 
 	private static void ApplyFrameRate()
@@ -133,6 +177,8 @@ public static class CrackHouseMobilePatch
 				PlayerPrefs.SetFloat("RenderDistance", 500f);
 			}
 			QualitySettings.maxQueuedFrames = 1;
+			try { QualitySettings.asyncUploadTimeSlice = 8; } catch (System.Exception) { }
+			try { QualitySettings.asyncUploadBufferSize = 32; } catch (System.Exception) { }
 			Application.targetFrameRate = 70;
 			Application.runInBackground = true;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
@@ -193,6 +239,7 @@ public static class CrackHouseMobilePatch
 		runner = go.AddComponent<CrackHouseMobileRuntimeRunner>();
 		go.AddComponent<CrackHouseMobileControls>();
 		go.AddComponent<CrackHouseKeyboardFix>();
+		go.AddComponent<CrackHouseLoadingOverlay>();
 	}
 
 	private static void Apply()
@@ -465,6 +512,8 @@ public static class CrackHouseMobilePatch
 			nextFpsPoll = Time.unscaledTime + 1f;
 			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
 			if (Application.targetFrameRate != 70) Application.targetFrameRate = 70;
+			if (QualitySettings.masterTextureLimit != 0) QualitySettings.masterTextureLimit = 0;
+			if (QualitySettings.antiAliasing != 0) QualitySettings.antiAliasing = 0;
 		}
 		GuardFinaleCamera();
 		if (Time.unscaledTime >= nextCameraGuard)
@@ -814,6 +863,11 @@ public static class CrackHouseMobilePatch
 		}
 	}
 
+	internal static bool IsModMenuOpen()
+	{
+		return modMenu2 != null && modMenu2.activeSelf;
+	}
+
 	private static void HandleTab()
 	{
 		if (!CrackHouseMobileInput.ActionDown("Tab"))
@@ -850,6 +904,22 @@ public static class CrackHouseMobilePatch
 			{
 				debugInfo.SetActive(false);
 			}
+		}
+	}
+
+	private static void DoMemoryCleanup(bool aggressive)
+	{
+		try
+		{
+			if (aggressive)
+			{
+				System.GC.Collect();
+			}
+			Resources.UnloadUnusedAssets();
+			CrackHouseCrashGuard.Note("memory cleanup" + (aggressive ? " (lowMemory)" : ""));
+		}
+		catch (System.Exception)
+		{
 		}
 	}
 }

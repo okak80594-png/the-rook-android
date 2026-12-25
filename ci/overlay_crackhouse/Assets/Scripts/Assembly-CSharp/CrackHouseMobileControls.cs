@@ -13,6 +13,17 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 {
 	private const float LookGain = 1.8f;
 
+	// CF2 canvas is 800 reference units wide (match-width); shrunk controls.
+	private const float UseSize = 76f;
+	private const float ActionSize = 70f;
+	private const float PauseSize = 42f;
+	private const float JoystickSize = 86f;
+	private const float JoystickRegionSize = 96f;
+	private const float UiButtonScale = 0.72f;
+	private const float UiButtonGap = 0.14f;
+
+	public static bool GameplayControlsActive { get; private set; }
+
 	private GameObject rigGo;
 	private InputRig rig;
 	private TouchControlPanel panel;
@@ -37,9 +48,12 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private GameControllerScript gc;
 	private PlayerMovementScript pm;
 	private Camera minimapCam;
-	private Camera playerDisplayCam;
 	private int minimapFrames;
-	private float nextDisplayCamSearch;
+	private Rect cachedTabRect;
+	private Rect cachedDropRect;
+	private float lastCanvasW = -1f;
+	private float lastCanvasH = -1f;
+	private bool tabVisible;
 	private readonly HashSet<int> activeTouches = new HashSet<int>();
 	private readonly List<int> staleTouches = new List<int>();
 	private readonly HashSet<int> slotTouches = new HashSet<int>();
@@ -58,8 +72,32 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 
 	private void OnDisable()
 	{
+		GameplayControlsActive = false;
+		tabVisible = false;
 		ReleaseTouches();
 		CrackHouseMobileInput.ClearAll();
+	}
+
+	internal static void ResetForSceneLoad()
+	{
+		CrackHouseMobileControls c = Object.FindObjectOfType<CrackHouseMobileControls>();
+		GameplayControlsActive = false;
+		if (c != null)
+		{
+			c.gc = null;
+			c.pm = null;
+			c.minimapCam = null;
+			c.minimapFrames = 0;
+			c.nextVisibilityPoll = 0f;
+			c.lastSceneHandle = -999999;
+			c.cachedTabRect = new Rect(0f, 0f, 0f, 0f);
+			c.cachedDropRect = new Rect(0f, 0f, 0f, 0f);
+			c.lastCanvasW = -1f;
+			c.lastCanvasH = -1f;
+			c.tabVisible = false;
+			c.ReleaseTouches();
+			if (c.rigGo != null && c.rigGo.activeSelf) c.rigGo.SetActive(false);
+		}
 	}
 
 	private void OnApplicationPause(bool paused)
@@ -175,6 +213,21 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			addon.enabled = false;
 		}
 
+		// Shrink the joystick (prefab native size is 150, dynamic region ~172).
+		Transform joyRegionT = panelT.Find("Joystick-Region");
+		if (joyRegionT != null)
+		{
+			RectTransform rrt = joyRegionT as RectTransform;
+			if (rrt != null)
+			{
+				rrt.anchorMin = new Vector2(0f, 0f);
+				rrt.anchorMax = new Vector2(0f, 0f);
+				rrt.pivot = new Vector2(0.5f, 0.5f);
+				rrt.sizeDelta = new Vector2(JoystickRegionSize, JoystickRegionSize);
+				rrt.localScale = Vector3.one;
+				rrt.anchoredPosition = new Vector2(90f, 84f);
+			}
+		}
 		joystick = FindControl<TouchJoystick>(panelT, "Joystick-Region/Joystick");
 		if (joystick == null)
 		{
@@ -182,6 +235,15 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		}
 		if (joystick != null)
 		{
+			RectTransform jrt = joystick.transform as RectTransform;
+			if (jrt != null)
+			{
+				jrt.anchorMin = new Vector2(0.5f, 0.5f);
+				jrt.anchorMax = new Vector2(0.5f, 0.5f);
+				jrt.pivot = new Vector2(0.5f, 0.5f);
+				jrt.anchoredPosition = Vector2.zero;
+				jrt.sizeDelta = new Vector2(JoystickSize, JoystickSize);
+			}
 			JoystickConfig cfg = joystick.config;
 			if (cfg == null)
 			{
@@ -239,15 +301,18 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		lookBehindTb = GetButton(panelT, "Look Behind");
 		pauseTb = GetButton(panelT, "Pause");
 
-		// Big white circle buttons, spaced so the rings never touch.
-		// CF2-Rig scales by height (480 units tall), so spacing is in those units.
-		SetCf2Button(useTb, 124f, -92f, 240f);
-		SetCf2Button(interactTb, 124f, -92f, 98f);
-		SetCf2Button(runTb, 124f, -236f, 98f);
-		SetCf2Button(lookBehindTb, 124f, -380f, 98f);
+		// Shrunk right-hand action cluster (CF2 canvas is 800 units wide).
+		SetCf2Button(useTb, UseSize, -72f, 147f);
+		SetCf2Button(interactTb, ActionSize, -72f, 64f);
+		SetCf2Button(runTb, ActionSize, -160f, 64f);
+		SetCf2Button(lookBehindTb, ActionSize, -248f, 64f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 		RefreshButtonDefaults();
+		lastCanvasW = -1f;
+		lastCanvasH = -1f;
+		cachedTabRect = new Rect(0f, 0f, 0f, 0f);
+		cachedDropRect = new Rect(0f, 0f, 0f, 0f);
 	}
 
 	private static void ConfigureStaticButton(TouchButton tb)
@@ -296,9 +361,9 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		rt.anchorMin = new Vector2(1f, 1f);
 		rt.anchorMax = new Vector2(1f, 1f);
 		rt.pivot = new Vector2(0.5f, 0.5f);
-		rt.sizeDelta = new Vector2(72f, 72f);
-		rt.anchoredPosition = new Vector2(-180f, -70f);
-		rt.localScale = new Vector3(1.05f, 1.05f, 1f);
+		rt.sizeDelta = new Vector2(PauseSize, PauseSize);
+		rt.anchoredPosition = new Vector2(-88f, -46f);
+		rt.localScale = Vector3.one;
 	}
 
 	private void ClampTouchLayout()
@@ -309,6 +374,9 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		float cw = crt.rect.width;
 		float ch = crt.rect.height;
 		if (cw < 10f || ch < 10f) return;
+		if (cw == lastCanvasW && ch == lastCanvasH && cachedTabRect.width > 0f && cachedDropRect.width > 0f) return;
+		lastCanvasW = cw;
+		lastCanvasH = ch;
 		bool changed = false;
 		changed |= ClampButton(useTb, cw, ch, 10f, false);
 		changed |= ClampButton(interactTb, cw, ch, 10f, false);
@@ -319,6 +387,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		{
 			RefreshButtonDefaults();
 		}
+		cachedTabRect = ComputeTabRect();
+		cachedDropRect = ComputeDropRect();
 	}
 
 	private static bool ClampButton(TouchButton tb, float cw, float ch, float margin, bool top)
@@ -434,32 +504,52 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 
 	private Rect DropRect()
 	{
+		if (cachedDropRect.width > 0f && cachedDropRect.height > 0f)
+		{
+			return cachedDropRect;
+		}
+		cachedDropRect = ComputeDropRect();
+		return cachedDropRect;
+	}
+
+	private Rect ComputeDropRect()
+	{
 		if (runTb != null)
 		{
 			Rect run = ButtonGuiRect(runTb, 1f);
 			if (run.width > 0f && run.height > 0f)
 			{
-				return AboveGuiRect(run, 0.88f, 0.16f);
+				return AboveGuiRect(run, UiButtonScale, UiButtonGap);
 			}
 		}
 		Rect fallback = ButtonGuiRect(interactTb, 1f);
 		if (fallback.width > 0f)
 		{
-			return AboveGuiRect(fallback, 1f, 0.18f);
+			return AboveGuiRect(fallback, UiButtonScale, UiButtonGap);
 		}
-		float h = Screen.height * 0.09f;
-		return new Rect(Screen.width - h * 2.2f, Screen.height - h * 2.4f, h * 1.5f, h);
+		float h = Screen.height * 0.075f;
+		return new Rect(Screen.width - h * 2.1f, Screen.height - h * 2.8f, h, h);
 	}
 
 	private Rect TabRect()
 	{
-		// TAB goes above SPACE (the Use button), DROP above Run (L SHIFT).
+		if (cachedTabRect.width > 0f && cachedTabRect.height > 0f)
+		{
+			return cachedTabRect;
+		}
+		cachedTabRect = ComputeTabRect();
+		return cachedTabRect;
+	}
+
+	private Rect ComputeTabRect()
+	{
+		// TAB goes above Use, DROP above Run (same locations, now shrunk).
 		if (useTb != null)
 		{
 			Rect use = ButtonGuiRect(useTb, 1f);
 			if (use.width > 0f && use.height > 0f)
 			{
-				return AboveGuiRect(use, 0.88f, 0.16f);
+				return AboveGuiRect(use, UiButtonScale, UiButtonGap);
 			}
 		}
 		if (interactTb != null)
@@ -467,30 +557,17 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			Rect inter = ButtonGuiRect(interactTb, 1f);
 			if (inter.width > 0f && inter.height > 0f)
 			{
-				return AboveGuiRect(inter, 1f, 0.18f);
+				return AboveGuiRect(inter, UiButtonScale, UiButtonGap);
 			}
 		}
-		float h = Screen.height * 0.09f;
-		return new Rect(Screen.width - h * 3.6f, Screen.height - h * 2.4f, h * 1.5f, h);
+		float h = Screen.height * 0.075f;
+		return new Rect(Screen.width - h * 2.1f, Screen.height - h * 2.8f, h, h);
 	}
 
 	private static bool ContainsGuiPoint(Rect guiRect, Vector2 touchPos)
 	{
 		Vector2 guiPos = new Vector2(touchPos.x, Screen.height - touchPos.y);
 		return guiRect.Contains(guiPos);
-	}
-
-	private string FindUiButtonAt(Vector2 touchPos)
-	{
-		if (ContainsGuiPoint(TabRect(), touchPos))
-		{
-			return "Tab";
-		}
-		if (ContainsGuiPoint(DropRect(), touchPos))
-		{
-			return "Drop";
-		}
-		return null;
 	}
 
 	private void Update()
@@ -511,6 +588,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		}
 		if (rigGo == null)
 		{
+			GameplayControlsActive = false;
+			tabVisible = false;
 			return;
 		}
 
@@ -520,15 +599,11 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			lastSceneHandle = handle;
 			ReleaseTouches();
 			CrackHouseMobileInput.ClearAll();
-			directRun = false;
-			directInteract = false;
-			directUse = false;
-			directPause = false;
-			directLook = false;
-			nextVisibilityPoll = 0f;
+			gc = null;
+			pm = null;
+			minimapCam = null;
 			minimapFrames = 0;
-			playerDisplayCam = null;
-			nextDisplayCamSearch = 0f;
+			nextVisibilityPoll = 0f;
 		}
 
 		if (Time.unscaledTime >= nextVisibilityPoll)
@@ -550,64 +625,53 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			{
 				pm = null;
 			}
-			if (gc != null)
-			{
-				minimapCam = gc.minimapCamera;
-			}
-			else
-			{
-				minimapCam = null;
-			}
-			if (playerDisplayCam != null && !playerDisplayCam.gameObject.activeInHierarchy)
-			{
-				playerDisplayCam = null;
-			}
-			if (playerDisplayCam == null && gc != null && Time.unscaledTime >= nextDisplayCamSearch)
-			{
-				nextDisplayCamSearch = Time.unscaledTime + 1.5f;
-				GameObject dc = GameObject.Find("PlayerDisplayCamera");
-				if (dc != null && dc.scene == SceneManager.GetActiveScene())
-				{
-					Camera c = dc.GetComponent<Camera>();
-					if (c != null) playerDisplayCam = c;
-				}
-			}
-			bool show = gc != null || pm != null;
-			if (rigGo.activeSelf != show)
-			{
-				if (!show)
-				{
-					ReleaseTouches();
-					CrackHouseMobileInput.ClearAll();
-				}
-				rigGo.SetActive(show);
-			}
+			minimapCam = gc != null ? gc.minimapCamera : null;
 		}
 
-		if (!rigGo.activeSelf || panel == null)
+		bool loading = CrackHouseSceneLoader.IsBusy;
+		bool modMenuOpen = CrackHouseMobilePatch.IsModMenuOpen();
+		bool hasGameplay = !loading && (gc != null || pm != null);
+		bool wantRig = hasGameplay && Time.timeScale > 0f && !modMenuOpen;
+		if (rigGo.activeSelf != wantRig)
 		{
-			return;
+			if (!wantRig)
+			{
+				ReleaseTouches();
+				CrackHouseMobileInput.ClearAll();
+				CrackHouseMobileInput.SetMove(Vector2.zero);
+			}
+			rigGo.SetActive(wantRig);
 		}
-		// Minimap is a static overview: render it a few times, then freeze it.
-		// Player portrait only needs a low refresh rate.
+		GameplayControlsActive = wantRig && rigGo.activeSelf;
+
+		bool canTab = hasGameplay && (wantRig || modMenuOpen);
+		bool canRig = wantRig && rigGo.activeSelf;
+		tabVisible = canTab;
 		if (minimapCam != null)
 		{
-			if (minimapFrames < 6) minimapFrames++;
-			bool on = minimapFrames <= 4;
-			if (minimapCam.enabled != on) minimapCam.enabled = on;
+			if (!minimapCam.gameObject.activeInHierarchy)
+			{
+				minimapFrames = 0;
+			}
+			else if (canRig)
+			{
+				// Minimap is a static overview: render it a few frames, then freeze it.
+				if (minimapFrames < 6) minimapFrames++;
+				bool on = minimapFrames <= 5;
+				if (minimapCam.enabled != on) minimapCam.enabled = on;
+			}
 		}
-		if (playerDisplayCam != null)
+		if (canRig)
 		{
-			bool on = (Time.frameCount % 20) == 0;
-			if (playerDisplayCam.enabled != on) playerDisplayCam.enabled = on;
+			ClampTouchLayout();
 		}
-		ClampTouchLayout();
-		FeedTouches();
+		HandleTouches(tc, canTab, canRig);
 	}
 
-	private void FeedTouches()
+	private void HandleTouches(int tc, bool canTab, bool canRig)
 	{
-		int tc = Input.touchCount;
+		Rect tab = canTab ? TabRect() : new Rect(0f, 0f, 0f, 0f);
+		Rect drop = canRig ? DropRect() : new Rect(0f, 0f, 0f, 0f);
 		for (int i = 0; i < tc; i++)
 		{
 			Touch t = Input.GetTouch(i);
@@ -615,18 +679,25 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 
 			if (t.phase == TouchPhase.Began)
 			{
-				string uiBtn = FindUiButtonAt(t.position);
-				if (uiBtn != null)
+				if (canTab && ContainsGuiPoint(tab, t.position))
 				{
-					uiTouches[id] = uiBtn;
+					uiTouches[id] = "Tab";
 					continue;
 				}
-				int slot = FindSlotAt(t.position);
-				if (slot >= 0)
+				if (canRig && ContainsGuiPoint(drop, t.position))
 				{
-					slotTouches.Add(id);
-					SelectSlot(gc, slot);
+					uiTouches[id] = "Drop";
 					continue;
+				}
+				if (canRig)
+				{
+					int slot = FindSlotAt(t.position);
+					if (slot >= 0)
+					{
+						slotTouches.Add(id);
+						SelectSlot(gc, slot);
+						continue;
+					}
 				}
 			}
 			else if (uiTouches.ContainsKey(id))
@@ -643,6 +714,11 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 				{
 					slotTouches.Remove(id);
 				}
+				continue;
+			}
+
+			if (!canRig)
+			{
 				continue;
 			}
 
@@ -823,15 +899,14 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	{
 		CrackHouseMobileInput.BeginFrame();
 
-		if (rigGo == null || !rigGo.activeSelf || panel == null)
+		bool rigActive = rigGo != null && rigGo.activeSelf && panel != null;
+		Vector2 move = Vector2.zero;
+		if (rigActive)
 		{
-			CrackHouseMobileInput.SetMove(Vector2.zero);
-			return;
+			move = joystick != null ? joystick.GetVector() : new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
 		}
-
-		Vector2 move = joystick != null ? joystick.GetVector() : new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
 		CrackHouseMobileInput.SetMove(move);
-		CrackHouseMobileInput.LookDeltaX = CF2Input.GetAxis("Mouse X") * LookGain;
+		CrackHouseMobileInput.LookDeltaX = rigActive ? CF2Input.GetAxis("Mouse X") * LookGain : 0f;
 
 		directInteract = false;
 		directUse = false;
@@ -845,87 +920,100 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			else if (kv.Value == "Drop") directDrop = true;
 		}
 
-		int tc = Input.touchCount;
-		for (int i = 0; i < tc; i++)
+		if (rigActive)
 		{
-			Touch t = Input.GetTouch(i);
-			int id = t.fingerId;
-			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+			int tc = Input.touchCount;
+			for (int i = 0; i < tc; i++)
 			{
-				buttonTouches.Remove(id);
-				continue;
-			}
-			TouchButton owned;
-			if (buttonTouches.TryGetValue(id, out owned))
-			{
-				if (owned == null)
+				Touch t = Input.GetTouch(i);
+				int id = t.fingerId;
+				if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
 				{
 					buttonTouches.Remove(id);
 					continue;
 				}
-				if (owned == interactTb) directInteract = true;
-				else if (owned == useTb) directUse = true;
-				else if (owned == pauseTb) directPause = true;
-				else if (owned == lookBehindTb) directLook = true;
-				continue;
-			}
-			// Only a finger that STARTS on a button may press it. A look/joystick
-			// finger sliding across buttons must never trigger them.
-			if (t.phase != TouchPhase.Began) continue;
-			if (slotTouches.Contains(id) || uiTouches.ContainsKey(id)) continue;
-			TouchButton hit = null;
-			if (TouchInButton(runTb, t.position)) hit = runTb;
-			else if (TouchInButton(interactTb, t.position)) hit = interactTb;
-			else if (TouchInButton(useTb, t.position)) hit = useTb;
-			else if (TouchInButton(pauseTb, t.position)) hit = pauseTb;
-			else if (TouchInButton(lookBehindTb, t.position)) hit = lookBehindTb;
-			if (hit != null)
-			{
-				buttonTouches[id] = hit;
-				if (hit == runTb) directRun = !directRun;
-				else if (hit == interactTb) directInteract = true;
-				else if (hit == useTb) directUse = true;
-				else if (hit == pauseTb) directPause = true;
-				else if (hit == lookBehindTb) directLook = true;
-			}
-		}
-		if (buttonTouches.Count > 0)
-		{
-			staleButtonTouches.Clear();
-			foreach (KeyValuePair<int, TouchButton> kv in buttonTouches)
-			{
-				if (!TouchIdAlive(kv.Key, tc))
+				TouchButton owned;
+				if (buttonTouches.TryGetValue(id, out owned))
 				{
-					staleButtonTouches.Add(kv.Key);
+					if (owned == null)
+					{
+						buttonTouches.Remove(id);
+						continue;
+					}
+					if (owned == interactTb) directInteract = true;
+					else if (owned == useTb) directUse = true;
+					else if (owned == pauseTb) directPause = true;
+					else if (owned == lookBehindTb) directLook = true;
+					continue;
+				}
+				// Only a finger that STARTS on a button may press it. A look/joystick
+				// finger sliding across buttons must never trigger them.
+				if (t.phase != TouchPhase.Began) continue;
+				if (slotTouches.Contains(id) || uiTouches.ContainsKey(id)) continue;
+				TouchButton hit = null;
+				if (TouchInButton(runTb, t.position)) hit = runTb;
+				else if (TouchInButton(interactTb, t.position)) hit = interactTb;
+				else if (TouchInButton(useTb, t.position)) hit = useTb;
+				else if (TouchInButton(pauseTb, t.position)) hit = pauseTb;
+				else if (TouchInButton(lookBehindTb, t.position)) hit = lookBehindTb;
+				if (hit != null)
+				{
+					buttonTouches[id] = hit;
+					if (hit == runTb) directRun = !directRun;
+					else if (hit == interactTb) directInteract = true;
+					else if (hit == useTb) directUse = true;
+					else if (hit == pauseTb) directPause = true;
+					else if (hit == lookBehindTb) directLook = true;
 				}
 			}
-			for (int i = 0; i < staleButtonTouches.Count; i++)
+			if (buttonTouches.Count > 0)
 			{
-				buttonTouches.Remove(staleButtonTouches[i]);
+				staleButtonTouches.Clear();
+				foreach (KeyValuePair<int, TouchButton> kv in buttonTouches)
+				{
+					if (!TouchIdAlive(kv.Key, tc))
+					{
+						staleButtonTouches.Add(kv.Key);
+					}
+				}
+				for (int i = 0; i < staleButtonTouches.Count; i++)
+				{
+					buttonTouches.Remove(staleButtonTouches[i]);
+				}
 			}
 		}
+		else
+		{
+			buttonTouches.Clear();
+			directRun = false;
+		}
 
-		bool run = directRun || (runTb != null && runTb.Toggled());
+		bool run = directRun || (rigActive && runTb != null && runTb.Toggled());
 		CrackHouseMobileInput.SetAction("Run", run);
 
-		bool interact = directInteract || (interactTb != null && interactTb.Pressed());
+		bool interact = directInteract || (rigActive && interactTb != null && interactTb.Pressed());
 		CrackHouseMobileInput.SetAction("Interact", interact);
 
-		CrackHouseMobileInput.SetAction("Use", directUse || (useTb != null && useTb.Pressed()));
-		CrackHouseMobileInput.SetAction("LookBehind", directLook || (lookBehindTb != null && lookBehindTb.Pressed()));
-		CrackHouseMobileInput.SetAction("Pause", directPause || (pauseTb != null && pauseTb.Pressed()));
+		CrackHouseMobileInput.SetAction("Use", directUse || (rigActive && useTb != null && useTb.Pressed()));
+		CrackHouseMobileInput.SetAction("LookBehind", directLook || (rigActive && lookBehindTb != null && lookBehindTb.Pressed()));
+		CrackHouseMobileInput.SetAction("Pause", directPause || (rigActive && pauseTb != null && pauseTb.Pressed()));
 		CrackHouseMobileInput.SetAction("Drop", directDrop);
 		CrackHouseMobileInput.SetAction("Tab", directTab);
 	}
 
 	private void OnGUI()
 	{
-		if (rigGo == null || !rigGo.activeSelf || gc == null)
+		if (rigGo == null)
+		{
+			return;
+		}
+		bool rigVisible = rigGo.activeSelf;
+		if (!rigVisible && !tabVisible)
 		{
 			return;
 		}
 		Rect tab = TabRect();
-		Rect drop = DropRect();
+		Rect drop = rigVisible ? DropRect() : new Rect(0f, 0f, 0f, 0f);
 		bool tabPressed = false;
 		bool dropPressed = false;
 		foreach (KeyValuePair<int, string> kv in uiTouches)
@@ -934,7 +1022,10 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			else if (kv.Value == "Drop") dropPressed = true;
 		}
 		DrawButton(tab, "TAB", tabPressed);
-		DrawButton(drop, "DROP", dropPressed);
+		if (rigVisible)
+		{
+			DrawButton(drop, "DROP", dropPressed);
+		}
 	}
 
 	private static GUIStyle labelStyle;

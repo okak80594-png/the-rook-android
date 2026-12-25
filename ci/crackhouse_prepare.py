@@ -847,21 +847,41 @@ for p in iter_files(asm_cs, {'.cs'}):
         input_files += 1
 log('legacy Input rewrites: %d in %d files' % (input_rewrites, input_files))
 
-# ------------------------------------------ mobile-world Fixups
-# World camera renders into a half-res RT; raycasts must use camera pixel space.
-center_old = 'new Vector3(Screen.width / 2, Screen.height / 2, 0f)'
-center_new = 'new Vector3(Camera.main.pixelWidth / 2, Camera.main.pixelHeight / 2, 0f)'
+# ------------------------------------------ center raycast cache
+# All gameplay center-screen raycasts go through one cached ray + raycast
+# per frame (CrackHouseFastFind.CenterRaycast) instead of Camera.main +
+# ScreenPointToRay + Physics.Raycast repeated across ~30 scripts.
+center_direct = 'Physics.Raycast(Camera.main.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f)), out '
+center_direct_new = 'CrackHouseFastFind.CenterRaycast(out '
+center_decl = '\t\tRay ray = Camera.main.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0f));\n'
+center_ray_old = 'Physics.Raycast(ray, out '
+center_ray_new = 'CrackHouseFastFind.CenterRaycast(out '
+center_direct_hits = 0
+center_decl_hits = 0
+center_ray_hits = 0
 center_files = 0
-center_hits = 0
 for p in iter_files(asm_cs, {'.cs'}):
     s = read_text(p)
-    if not s or center_old not in s:
+    if not s:
         continue
-    cnt = s.count(center_old)
-    write_text(p, s.replace(center_old, center_new))
-    center_files += 1
-    center_hits += cnt
-log('camera-pixel center raycasts: %d in %d files' % (center_hits, center_files))
+    orig = s
+    c1 = s.count(center_direct)
+    if c1:
+        s = s.replace(center_direct, center_direct_new)
+    if center_decl in s:
+        center_decl_hits += s.count(center_decl)
+        s = s.replace(center_decl, '')
+        c3 = s.count(center_ray_old)
+        if c3:
+            s = s.replace(center_ray_old, center_ray_new)
+            center_ray_hits += c3
+    center_direct_hits += c1
+    if s != orig:
+        write_text(p, s)
+        center_files += 1
+log('center raycast cache: direct=%d rayVar=%d decl=%d in %d files' % (center_direct_hits, center_ray_hits, center_decl_hits, center_files))
+if center_direct_hits + center_ray_hits < 50 or center_decl_hits != 8:
+    log('WARNING center raycast pattern counts off (direct=%d rayVar=%d decl=%d)' % (center_direct_hits, center_ray_hits, center_decl_hits))
 
 # SettingsManager: no PC resolution switching on Android + cap render distance,
 # and force 70 FPS (VSync off) regardless of the saved options.
@@ -914,22 +934,39 @@ if dbg and 'Application.targetFrameRate = framerate;' in dbg:
     write_text(dbg_path, dbg.replace('Application.targetFrameRate = framerate;', 'Application.targetFrameRate = 70;'))
     log('patched DebugScript (forced 70 fps)')
 
-# LoadingScreen: null-safe Update, route loads through direct async helper.
+# LoadingScreen: null-safe Update, route loads through the staged loader.
 ls_path = os.path.join(asm_cs, 'LoadingScreen.cs')
 ls = read_text(ls_path)
 if ls:
-    ls2 = ls.replace('operation = SceneManager.LoadSceneAsync(sceneIndex);\n\t\tyield return null;',
-                     'operation = CrackHouseMobilePatch.BeginSceneLoad(sceneIndex);\n\t\tyield return null;', 1)
-    if 'LoadingLoadSceneInt' in ls2:
-        old_int_tail = 'operation = SceneManager.LoadSceneAsync(sceneIndex);'
-        # replace the remaining direct load call (the int overload)
-        ls2 = ls2.replace(old_int_tail, 'operation = CrackHouseMobilePatch.BeginSceneLoadByIndex(sceneIndex);', 1)
+    old_load = 'operation = SceneManager.LoadSceneAsync(sceneIndex);'
+    ls2 = ls.replace(old_load, 'operation = null;\n\t\tCrackHouseMobilePatch.RequestScene(sceneIndex);')
     ls2 = ls2.replace('if (!operation.isDone)', 'if (operation != null && !operation.isDone)')
     if ls2 != ls:
         write_text(ls_path, ls2)
-        log('patched LoadingScreen (direct async load + null-safe progress)')
+        log('patched LoadingScreen (staged scene request + null-safe progress)')
     else:
         log('WARNING LoadingScreen patch matched nothing')
+
+# Every scene switch goes through the staged loader: destroy old scene roots
+# + UnloadUnusedAssets BEFORE the next heavy (uncompressed) scene loads.
+scene_load_rewrites = 0
+scene_load_files = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s or 'SceneManager.LoadScene' not in s:
+        continue
+    cnt = s.count('SceneManager.LoadScene')
+    ns = s.replace('UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(', 'CrackHouseMobilePatch.RequestScene(')
+    ns = ns.replace('UnityEngine.SceneManagement.SceneManager.LoadScene(', 'CrackHouseMobilePatch.RequestScene(')
+    ns = ns.replace('SceneManager.LoadSceneAsync(', 'CrackHouseMobilePatch.RequestScene(')
+    ns = ns.replace('SceneManager.LoadScene(', 'CrackHouseMobilePatch.RequestScene(')
+    if ns != s:
+        write_text(p, ns)
+        scene_load_rewrites += cnt
+        scene_load_files += 1
+log('scene load rewrites: %d in %d files' % (scene_load_rewrites, scene_load_files))
+if scene_load_rewrites < 30:
+    log('WARNING scene load rewrite count lower than expected (35)')
 
 # MainMenuScript: never lock Hard Mode / Double Trouble behind storyModeWon and
 # always show Ishaan mode (mobile menu bug: Start() relocked both every load).
@@ -1079,17 +1116,270 @@ if menu_scene_src:
 else:
     log('WARNING MainMenu.unity missing')
 
-# Cache PlayerStats lookups in GameControllerScript (19 FindObjectOfType calls
-# run during School startup).
+# Cache per-frame FindObjectOfType calls across the whole game assembly using
+# CrackHouseFastFind (throttled lookups + Unity fake-null re-resolution).
+fast_find_re = re.compile(
+    r'(?:UnityEngine\.)?Object\.FindObjectOfType<(PlayerStats|PlayerScript|GameControllerScript|PlayerMovementScript|InventoryScript|BattleControllerScript|CameraScript|UnlockedPlayerScript|ObjectasksScreen|NeilScript)>\(\)')
+FAST_FIND_MAP = {
+    'PlayerStats': 'CrackHouseFastFind.PlayerStats()',
+    'PlayerScript': 'CrackHouseFastFind.Player()',
+    'GameControllerScript': 'CrackHouseFastFind.CachedGameController()',
+    'PlayerMovementScript': 'CrackHouseFastFind.PlayerMovement()',
+    'InventoryScript': 'CrackHouseFastFind.Inventory()',
+    'BattleControllerScript': 'CrackHouseFastFind.BattleController()',
+    'CameraScript': 'CrackHouseFastFind.CameraScript()',
+    'UnlockedPlayerScript': 'CrackHouseFastFind.UnlockedPlayer()',
+    'ObjectasksScreen': 'CrackHouseFastFind.Objectasks()',
+    'NeilScript': 'CrackHouseFastFind.Neil()',
+}
+ff_counts = {k: 0 for k in FAST_FIND_MAP}
+ff_total = 0
+ff_files = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s or 'FindObjectOfType<' not in s:
+        continue
+    cnt = [0]
+
+    def _ff(m):
+        t = m.group(1)
+        ff_counts[t] += 1
+        cnt[0] += 1
+        return FAST_FIND_MAP[t]
+
+    ns = fast_find_re.sub(_ff, s)
+    if cnt[0]:
+        write_text(p, ns)
+        ff_total += cnt[0]
+        ff_files += 1
+log('global fast-find rewrites: %d in %d files %s' % (ff_total, ff_files, ff_counts))
+if ff_total < 50:
+    log('WARNING global fast-find rewrite count lower than expected')
+
+# ------------------------------------------ GameControllerScript.Update perf
 gcs = read_text(gcs_path)
 if gcs:
-    psf_old = 'UnityEngine.Object.FindObjectOfType<PlayerStats>()'
-    psf_cnt = gcs.count(psf_old)
-    if psf_cnt:
-        write_text(gcs_path, gcs.replace(psf_old, 'CrackHouseFastFind.PlayerStats()'))
-    log('patched GameControllerScript PlayerStats cached finds:', psf_cnt)
-    if psf_cnt == 0:
-        log('WARNING GameControllerScript PlayerStats pattern missing')
+    g2 = gcs
+
+    def grepl(old, new, label):
+        global g2
+        c = g2.count(old)
+        if c == 0:
+            log('WARNING GameController perf %s: pattern missing' % label)
+            return
+        g2 = g2.replace(old, new, 1)
+        log('GameController perf %s: %d' % (label, c))
+
+    grepl('\tpublic static GameControllerScript current;\n',
+          '\tpublic static GameControllerScript current;\n\n'
+          '\tprivate int lastAmmoTextValue = int.MinValue;\n'
+          '\tprivate SpriteRenderer[] afterDarkRenderers;\n'
+          '\tprivate int afterDarkSceneHandle = -999999;\n'
+          '\tprivate float nextAfterDarkScan;\n'
+          '\tprivate Transform[] deathAnimTransforms;\n'
+          '\tprivate int deathAnimSceneHandle = -999999;\n'
+          '\tprivate float nextDeathAnimScan;\n',
+          'fields')
+
+    grepl('\tprivate void Update()\n\t{\n\t\tposition = playerTransform.position;\n',
+          '\tprivate static bool IsDeathAnimExcluded(string n)\n'
+          '\t{\n'
+          '\t\treturn n.IndexOf("baldi", StringComparison.OrdinalIgnoreCase) >= 0\n'
+          '\t\t\t|| n.IndexOf("neil", StringComparison.OrdinalIgnoreCase) >= 0\n'
+          '\t\t\t|| n.IndexOf("area light", StringComparison.OrdinalIgnoreCase) >= 0\n'
+          '\t\t\t|| n.IndexOf("main camera", StringComparison.OrdinalIgnoreCase) >= 0\n'
+          '\t\t\t|| n.IndexOf("player", StringComparison.OrdinalIgnoreCase) >= 0;\n'
+          '\t}\n\n'
+          '\tprivate void Update()\n\t{\n\t\tposition = playerTransform.position;\n',
+          'death filter helper')
+
+    grepl('''\t\tif (PlayerPrefs.GetFloat("after_dark") == 1f)
+\t\t{
+\t\t\tSpriteRenderer[] array = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+\t\t\tforeach (SpriteRenderer obj in array)
+\t\t\t{
+\t\t\t\tobj.color = nightdark;
+\t\t\t\tobj.material = light;
+\t\t\t}
+\t\t\tif (RenderSettings.skybox != nightSky)
+\t\t\t{
+\t\t\t\tRenderSettings.skybox = nightSky;
+\t\t\t}
+\t\t}''',
+'''\t\tif (PlayerPrefs.GetFloat("after_dark") == 1f)
+\t\t{
+\t\t\tint adScene = SceneManager.GetActiveScene().handle;
+\t\t\tfloat adNow = Time.unscaledTime;
+\t\t\tif (afterDarkRenderers == null || afterDarkSceneHandle != adScene || adNow >= nextAfterDarkScan)
+\t\t\t{
+\t\t\t\tnextAfterDarkScan = adNow + 2f;
+\t\t\t\tafterDarkSceneHandle = adScene;
+\t\t\t\tafterDarkRenderers = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+\t\t\t}
+\t\t\tSpriteRenderer[] cachedSprites = afterDarkRenderers;
+\t\t\tif (cachedSprites != null)
+\t\t\t{
+\t\t\t\tfor (int i = 0; i < cachedSprites.Length; i++)
+\t\t\t\t{
+\t\t\t\t\tSpriteRenderer obj = cachedSprites[i];
+\t\t\t\t\tif (obj == null) continue;
+\t\t\t\t\tif (obj.color != nightdark) obj.color = nightdark;
+\t\t\t\t\tif (obj.sharedMaterial != light) obj.sharedMaterial = light;
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (RenderSettings.skybox != nightSky)
+\t\t\t{
+\t\t\t\tRenderSettings.skybox = nightSky;
+\t\t\t}
+\t\t}''',
+          'after_dark sprites cache')
+
+    grepl('''\t\tif (player.gameOver && neilMode && !ishaanMode)
+\t\t{
+\t\t\tdeathanimtime += Time.deltaTime;
+\t\t\tif (deathanimtime > 0f)
+\t\t\t{
+\t\t\t\tGameObject[] array2 = UnityEngine.Object.FindObjectsOfType<GameObject>();
+\t\t\t\tforeach (GameObject gameObject in array2)
+\t\t\t\t{
+\t\t\t\t\tif (!gameObject.name.ToLower().Contains("baldi") && !gameObject.name.ToLower().Contains("neil") && !gameObject.name.ToLower().Contains("neilsprite") && !gameObject.name.ToLower().Contains("area light") && !gameObject.name.ToLower().Contains("main camera") && !gameObject.gameObject.name.ToLower().Contains("player"))
+\t\t\t\t\t{
+\t\t\t\t\t\tgameObject.transform.position = gameObject.transform.position + new Vector3(UnityEngine.Random.Range(0f - deathanimtime, deathanimtime), UnityEngine.Random.Range(0f - deathanimtime, deathanimtime), UnityEngine.Random.Range(0f - deathanimtime, deathanimtime));
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t}''',
+'''\t\tif (player.gameOver && neilMode && !ishaanMode)
+\t\t{
+\t\t\tdeathanimtime += Time.deltaTime;
+\t\t\tif (deathanimtime > 0f)
+\t\t\t{
+\t\t\t\tint daScene = SceneManager.GetActiveScene().handle;
+\t\t\t\tfloat daNow = Time.unscaledTime;
+\t\t\t\tif (deathAnimTransforms == null || deathAnimSceneHandle != daScene || daNow >= nextDeathAnimScan)
+\t\t\t\t{
+\t\t\t\t\tnextDeathAnimScan = daNow + 2f;
+\t\t\t\t\tdeathAnimSceneHandle = daScene;
+\t\t\t\t\tGameObject[] all = UnityEngine.Object.FindObjectsOfType<GameObject>();
+\t\t\t\t\tList<Transform> keep = new List<Transform>(all.Length);
+\t\t\t\t\tfor (int i = 0; i < all.Length; i++)
+\t\t\t\t\t{
+\t\t\t\t\t\tGameObject go = all[i];
+\t\t\t\t\t\tif (go != null && !IsDeathAnimExcluded(go.name))
+\t\t\t\t\t\t{
+\t\t\t\t\t\t\tkeep.Add(go.transform);
+\t\t\t\t\t\t}
+\t\t\t\t\t}
+\t\t\t\t\tdeathAnimTransforms = keep.ToArray();
+\t\t\t\t}
+\t\t\t\tTransform[] daTargets = deathAnimTransforms;
+\t\t\t\tif (daTargets != null)
+\t\t\t\t{
+\t\t\t\t\tfloat daT = deathanimtime;
+\t\t\t\t\tfor (int i = 0; i < daTargets.Length; i++)
+\t\t\t\t\t{
+\t\t\t\t\t\tTransform tr = daTargets[i];
+\t\t\t\t\t\tif (tr == null) continue;
+\t\t\t\t\t\ttr.position = tr.position + new Vector3(UnityEngine.Random.Range(0f - daT, daT), UnityEngine.Random.Range(0f - daT, daT), UnityEngine.Random.Range(0f - daT, daT));
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t}''',
+          'death anim cache')
+
+    grepl('\t\tammotext.text = string.Concat(GasAmmo);',
+          '\t\tif (lastAmmoTextValue != GasAmmo)\n'
+          '\t\t{\n'
+          '\t\t\tlastAmmoTextValue = GasAmmo;\n'
+          '\t\t\tammotext.text = GasAmmo.ToString();\n'
+          '\t\t}',
+          'HUD ammo guard')
+
+    grepl('\t\tif (!neilMode)\n\t\t{\n\t\t\tneilambience.Stop();\n\t\t}',
+          '\t\tif (!neilMode && neilambience.isPlaying)\n\t\t{\n\t\t\tneilambience.Stop();\n\t\t}',
+          'neilambience stop guard')
+
+    grepl('\t\tif (CrackHouseFastFind.Neil() != null)\n'
+          '\t\t{\n'
+          '\t\t\tthreewayblocks.SetActive(neilhp < 15f && CrackHouseFastFind.Neil().startedBoss && healthup);\n'
+          '\t\t}',
+          '\t\tNeilScript neilNow = CrackHouseFastFind.Neil();\n'
+          '\t\tif (neilNow != null)\n'
+          '\t\t{\n'
+          '\t\t\tbool twb = neilhp < 15f && neilNow.startedBoss && healthup;\n'
+          '\t\t\tif (threewayblocks.activeSelf != twb)\n'
+          '\t\t\t{\n'
+          '\t\t\t\tthreewayblocks.SetActive(twb);\n'
+          '\t\t\t}\n'
+          '\t\t}',
+          'threewayblocks guard')
+
+    if g2 != gcs:
+        write_text(gcs_path, g2)
+        log('patched GameControllerScript.Update perf')
+else:
+    log('WARNING GameControllerScript.cs missing for perf patch')
+
+# ------------------------------------------ hot Update script micro-opts
+def patch_exact(rel, old, new, label):
+    p = os.path.join(asm_cs, rel)
+    s = read_text(p)
+    if not s:
+        log('WARNING hot opt %s: missing %s' % (label, rel))
+        return
+    if old not in s:
+        log('WARNING hot opt %s: pattern missing in %s' % (label, rel))
+        return
+    write_text(p, s.replace(old, new, 1))
+    log('hot opt %s' % label)
+
+patch_exact('IshaanScript.cs',
+            '\t\t\tCaption.SetActive(value: true);\n',
+            '\t\t\tif (!Caption.activeSelf)\n\t\t\t{\n\t\t\t\tCaption.SetActive(value: true);\n\t\t\t}\n',
+            'Ishaan Caption show guard')
+patch_exact('IshaanScript.cs',
+            '\t\t\tCaption.SetActive(value: false);\n',
+            '\t\t\tif (Caption.activeSelf)\n\t\t\t{\n\t\t\t\tCaption.SetActive(value: false);\n\t\t\t}\n',
+            'Ishaan Caption hide guard')
+patch_exact('PetTheDog.cs',
+            '\t\t\tlabel.SetActive(value: true);\n',
+            '\t\t\tif (!label.activeSelf)\n\t\t\t{\n\t\t\t\tlabel.SetActive(value: true);\n\t\t\t}\n',
+            'PetTheDog label show guard')
+patch_exact('PetTheDog.cs',
+            '\t\t\tlabel.SetActive(value: false);\n',
+            '\t\t\tif (label.activeSelf)\n\t\t\t{\n\t\t\t\tlabel.SetActive(value: false);\n\t\t\t}\n',
+            'PetTheDog label hide guard')
+
+_tl_chain = r'((?:[A-Za-z_]\w*(?:\([^()]*\))?(?:\[\d+\])?\.)*[A-Za-z_]\w*(?:\([^()]*\))?(?:\[\d+\])?)'
+tl_contains = re.compile(_tl_chain + r'\.ToLower\(\)\.Contains\("([^"]+)"\)')
+tl_eq = re.compile(_tl_chain + r'\.ToLower\(\)\s*(==|!=)\s*"([^"]+)"')
+tl_counts = [0, 0, 0]
+tl_files = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s or '.ToLower()' not in s:
+        continue
+    orig = s
+
+    def _contains(m):
+        tl_counts[0] += 1
+        return '(%s.IndexOf("%s", System.StringComparison.OrdinalIgnoreCase) >= 0)' % (m.group(1), m.group(2))
+
+    def _eq(m):
+        if m.group(2) == '==':
+            tl_counts[1] += 1
+            return 'string.Equals(%s, "%s", System.StringComparison.OrdinalIgnoreCase)' % (m.group(1), m.group(3))
+        tl_counts[2] += 1
+        return '!string.Equals(%s, "%s", System.StringComparison.OrdinalIgnoreCase)' % (m.group(1), m.group(3))
+
+    s = tl_contains.sub(_contains, s)
+    s = tl_eq.sub(_eq, s)
+    if s != orig:
+        write_text(p, s)
+        tl_files += 1
+log('ToLower string ops optimized: contains=%d eq=%d neq=%d in %d files' % (tl_counts[0], tl_counts[1], tl_counts[2], tl_files))
+if tl_counts[0] < 15 or tl_counts[1] < 4 or tl_counts[2] < 2:
+    log('WARNING ToLower optimization counts lower than expected')
 
 # ----------------------------- decompiler artifact cleanup (C# compile fixes)
 attr_re = re.compile(

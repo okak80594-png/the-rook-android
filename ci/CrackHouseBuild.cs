@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Android;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -55,10 +56,41 @@ public class CrackHouseManifestPostprocessor : IPostGenerateGradleAndroidProject
 
 public static class CrackHouseBuild
 {
+    private const string StagedLoadingScenePath = "Assets/Scenes/CrackHouseStagedLoading.unity";
+
+    private static void EnsureStagedLoadingScene()
+    {
+        try
+        {
+            if (!File.Exists(StagedLoadingScenePath))
+            {
+                string dir = Path.GetDirectoryName(StagedLoadingScenePath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                var empty = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                EditorSceneManager.SaveScene(empty, StagedLoadingScenePath);
+                EditorSceneManager.CloseScene(empty, true);
+                AssetDatabase.Refresh();
+                Debug.Log("[CrackHouseBuild] created staged loading scene");
+            }
+            var list = EditorBuildSettings.scenes.ToList();
+            if (!list.Any(s => s.path == StagedLoadingScenePath))
+            {
+                list.Add(new EditorBuildSettingsScene(StagedLoadingScenePath, true));
+                EditorBuildSettings.scenes = list.ToArray();
+                Debug.Log("[CrackHouseBuild] added staged loading scene to build settings");
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[CrackHouseBuild] staged loading scene setup failed: " + e);
+        }
+    }
+
     public static void PerformBuild()
     {
         try
         {
+            EnsureStagedLoadingScene();
             var scenes = EditorBuildSettings.scenes
                 .Where(s => s.enabled)
                 .Select(s => s.path)
@@ -81,7 +113,7 @@ public static class CrackHouseBuild
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "1.6";
-            PlayerSettings.Android.bundleVersionCode = 19;
+            PlayerSettings.Android.bundleVersionCode = 20;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.crackhouse");
             PlayerSettings.companyName = "OE77 Studios";
             PlayerSettings.productName = "Raldi's CrackHouse Modded";

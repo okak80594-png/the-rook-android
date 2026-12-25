@@ -29,6 +29,36 @@ public static class CrackHouseFastFind
 	private static GameControllerScript gameController;
 	private static float nextGameController;
 
+	private static InventoryScript inventory;
+	private static float nextInventory;
+
+	private static BattleControllerScript battleController;
+	private static float nextBattleController;
+
+	private static CameraScript cameraScript;
+	private static float nextCameraScript;
+
+	private static UnlockedPlayerScript unlockedPlayer;
+	private static float nextUnlockedPlayer;
+
+	private static Camera cachedMainCamera;
+	private static int cachedMainCameraFrame = -1;
+
+	private static int centerFrame = -1;
+	private static bool centerRayValid;
+	private static bool centerNoCamera;
+	private static Vector3 centerCamPos;
+	private static Vector3 centerCamFwd;
+	private static int centerPixelW;
+	private static int centerPixelH;
+	private static int centerScreenW = -1;
+	private static int centerScreenH = -1;
+	private static Ray centerRay;
+	private static bool centerHitValid;
+	private static bool centerHasHit;
+	private static RaycastHit centerHit;
+	private static Collider centerHitCollider;
+
 	public static PlayerStats PlayerStats()
 	{
 		if (playerStats == null && Time.unscaledTime >= nextPlayerStats)
@@ -111,6 +141,142 @@ public static class CrackHouseFastFind
 		return gameController;
 	}
 
+	public static InventoryScript Inventory()
+	{
+		if (inventory == null && Time.unscaledTime >= nextInventory)
+		{
+			inventory = Object.FindObjectOfType<InventoryScript>();
+			if (inventory == null) nextInventory = Time.unscaledTime + 0.5f;
+		}
+		return inventory;
+	}
+
+	public static BattleControllerScript BattleController()
+	{
+		if (battleController == null)
+		{
+			BattleControllerScript cur = BattleControllerScript.current;
+			if (cur != null)
+			{
+				battleController = cur;
+			}
+			else if (Time.unscaledTime >= nextBattleController)
+			{
+				battleController = Object.FindObjectOfType<BattleControllerScript>();
+				if (battleController == null) nextBattleController = Time.unscaledTime + 0.5f;
+			}
+		}
+		return battleController;
+	}
+
+	public static CameraScript CameraScript()
+	{
+		if (cameraScript == null && Time.unscaledTime >= nextCameraScript)
+		{
+			cameraScript = Object.FindObjectOfType<CameraScript>();
+			if (cameraScript == null) nextCameraScript = Time.unscaledTime + 0.5f;
+		}
+		return cameraScript;
+	}
+
+	public static UnlockedPlayerScript UnlockedPlayer()
+	{
+		if (unlockedPlayer == null && Time.unscaledTime >= nextUnlockedPlayer)
+		{
+			unlockedPlayer = Object.FindObjectOfType<UnlockedPlayerScript>();
+			if (unlockedPlayer == null) nextUnlockedPlayer = Time.unscaledTime + 0.5f;
+		}
+		return unlockedPlayer;
+	}
+
+	public static Camera MainCamera()
+	{
+		int frame = Time.frameCount;
+		if (cachedMainCamera == null && cachedMainCameraFrame == frame)
+		{
+			return null;
+		}
+		if (cachedMainCameraFrame != frame || cachedMainCamera == null)
+		{
+			cachedMainCameraFrame = frame;
+			cachedMainCamera = Camera.main;
+		}
+		return cachedMainCamera;
+	}
+
+	private static bool UpdateCenterRay(Camera cam)
+	{
+		int frame = Time.frameCount;
+		if (cam == null)
+		{
+			if (!(centerNoCamera && centerFrame == frame))
+			{
+				centerFrame = frame;
+				centerNoCamera = true;
+				centerRayValid = false;
+				centerHitValid = false;
+				centerHasHit = false;
+				centerHit = default(RaycastHit);
+				centerHitCollider = null;
+				centerRay = default(Ray);
+			}
+			return false;
+		}
+		Transform ct = cam.transform;
+		Vector3 pos = ct.position;
+		Vector3 fwd = ct.forward;
+		int pw = cam.pixelWidth;
+		int ph = cam.pixelHeight;
+		int sw = Screen.width;
+		int sh = Screen.height;
+		if (centerRayValid && !centerNoCamera && centerFrame == frame && centerCamPos == pos && centerCamFwd == fwd && centerPixelW == pw && centerPixelH == ph && centerScreenW == sw && centerScreenH == sh)
+		{
+			return true;
+		}
+		centerFrame = frame;
+		centerNoCamera = false;
+		centerRayValid = true;
+		centerCamPos = pos;
+		centerCamFwd = fwd;
+		centerPixelW = pw;
+		centerPixelH = ph;
+		centerScreenW = sw;
+		centerScreenH = sh;
+		centerRay = cam.ScreenPointToRay(new Vector3(sw / 2, sh / 2, 0f));
+		centerHitValid = false;
+		centerHasHit = false;
+		centerHit = default(RaycastHit);
+		centerHitCollider = null;
+		return true;
+	}
+
+	public static Ray CenterRay()
+	{
+		Camera cam = MainCamera();
+		UpdateCenterRay(cam);
+		return centerRay;
+	}
+
+	public static bool CenterRaycast(out RaycastHit hit)
+	{
+		Camera cam = MainCamera();
+		if (!UpdateCenterRay(cam))
+		{
+			hit = default(RaycastHit);
+			return false;
+		}
+		if (centerHitValid && (!centerHasHit || centerHitCollider != null))
+		{
+			hit = centerHit;
+			return centerHasHit;
+		}
+		centerHitValid = true;
+		centerHasHit = Physics.Raycast(centerRay, out centerHit);
+		centerHitCollider = centerHasHit ? centerHit.collider : null;
+		hit = centerHit;
+		return centerHasHit;
+	}
+
 	public static void Reset()
 	{
 		playerStats = null;
@@ -127,5 +293,25 @@ public static class CrackHouseFastFind
 		nextPlayerMovement = 0f;
 		gameController = null;
 		nextGameController = 0f;
+		inventory = null;
+		nextInventory = 0f;
+		battleController = null;
+		nextBattleController = 0f;
+		cameraScript = null;
+		nextCameraScript = 0f;
+		unlockedPlayer = null;
+		nextUnlockedPlayer = 0f;
+		cachedMainCamera = null;
+		cachedMainCameraFrame = -1;
+		centerFrame = -1;
+		centerScreenW = -1;
+		centerScreenH = -1;
+		centerRayValid = false;
+		centerNoCamera = false;
+		centerHitValid = false;
+		centerHasHit = false;
+		centerHit = default(RaycastHit);
+		centerHitCollider = null;
+		centerRay = default(Ray);
 	}
 }
