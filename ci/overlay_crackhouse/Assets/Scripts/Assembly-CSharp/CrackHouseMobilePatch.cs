@@ -182,6 +182,16 @@ public static class CrackHouseMobilePatch
 			Application.targetFrameRate = 70;
 			Application.runInBackground = true;
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
+			try
+			{
+				if (Screen.fullScreenMode != FullScreenMode.FullScreenWindow)
+				{
+					Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
+				}
+			}
+			catch (System.Exception)
+			{
+			}
 		}
 		catch (System.Exception)
 		{

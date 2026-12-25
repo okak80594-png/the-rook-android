@@ -916,6 +916,28 @@ if sm:
     else:
         log('WARNING SettingsManager mobile patch matched nothing')
 
+# Keep Android fullscreen: the MCEEMenu easter-egg scripts switch the PC
+# window to 854x480 (Windowed / FullScreenWindow). On phones that leaves the
+# game in a small non-fullscreen window, so strip those SetResolution calls.
+for fn, old in (
+    ('MCEE.cs', 'Screen.SetResolution(854, 480, FullScreenMode.Windowed);'),
+    ('MCEESingleplayerScreen.cs', 'Screen.SetResolution(854, 480, FullScreenMode.FullScreenWindow);'),
+):
+    fp = os.path.join(asm_cs, fn)
+    fs = read_text(fp)
+    if fs and old in fs:
+        write_text(fp, fs.replace(old, '// Android port: keep native fullscreen.'))
+        log('patched %s (no 854x480 window shrink)' % fn)
+    else:
+        log('WARNING %s SetResolution pattern missing' % fn)
+left_setres = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if s and 'Screen.SetResolution(' in s:
+        left_setres += s.count('Screen.SetResolution(')
+        log('WARNING remaining Screen.SetResolution in %s' % os.path.basename(p))
+log('Screen.SetResolution calls left in Assembly-CSharp: %d' % left_setres)
+
 # FPSupdate sets targetFrameRate from PlayerPrefs every frame -> force 70.
 fps_path = os.path.join(asm_cs, 'FPSupdate.cs')
 fps = read_text(fps_path)
