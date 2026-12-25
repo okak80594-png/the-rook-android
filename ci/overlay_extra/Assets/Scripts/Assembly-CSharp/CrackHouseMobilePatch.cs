@@ -6,9 +6,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // Runtime-only glue for Raldi's CrackHouse Extra on Android:
-//  - CF2 is the only touch controls layer
+//  - touch UI is only the bottom-right TAB button (no CF2 controls)
 //  - forces EventSystem/StandaloneInputModule so UI buttons & toggles work
-//  - forced 90 FPS target, full-resolution textures, shadows/lights trimmed
+//  - 90 FPS target, 4x MSAA, full-resolution textures, shadows/lights trimmed
 //  - high-latency cameras (CameraAboveLayer / post-processing) disabled
 //  - Extra debug unlock kept alive: PlayerData.Debug=true, PlayerPrefs
 //    "modmenu"=1, Ishaan mode + story-locked menu buttons unlocked
@@ -126,7 +126,7 @@ public static class CrackHouseMobilePatch
 			QualitySettings.shadows = ShadowQuality.Disable;
 			QualitySettings.shadowResolution = ShadowResolution.Low;
 			QualitySettings.shadowDistance = 0f;
-			QualitySettings.antiAliasing = 0;
+			QualitySettings.antiAliasing = 4;
 			QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
 			QualitySettings.softParticles = false;
 			QualitySettings.softVegetation = false;
@@ -222,7 +222,7 @@ public static class CrackHouseMobilePatch
 						Camera cam = cams[i];
 						if (cam == null) continue;
 						cam.allowHDR = false;
-						cam.allowMSAA = false;
+						cam.allowMSAA = true;
 						cam.useOcclusionCulling = false;
 						if (cam.name == "Camera" && cam.transform.parent != null && cam.transform.parent.name == "NeilFinaleCutscene")
 						{
@@ -465,6 +465,7 @@ public static class CrackHouseMobilePatch
 			if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
 			if (Application.targetFrameRate != 90) Application.targetFrameRate = 90;
 			if (QualitySettings.masterTextureLimit != 0) QualitySettings.masterTextureLimit = 0;
+			if (QualitySettings.antiAliasing != 4) QualitySettings.antiAliasing = 4;
 		}
 		GuardFinaleCamera();
 		if (Time.unscaledTime >= nextCameraGuard)

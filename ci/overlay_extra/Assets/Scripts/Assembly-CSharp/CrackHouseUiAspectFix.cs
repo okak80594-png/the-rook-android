@@ -3,53 +3,24 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Full-screen mobile UI setup.
-// Extra's menus were authored for 4:3 reference resolutions, but the phone
-// screen must stay completely filled (no 4:3 letterbox / black bars).
-// Every root canvas renders through one full-screen UI camera on layer 5.
-// The scenes keep their original CanvasScaler settings (match-width / expand),
-// so menus fit the full width, stay unstretched and the offscreen Transition
-// panel never covers the main menu buttons.
+// Full-screen UI layout for phones.
+// All game menus/HUD were authored for 4:3 (640x480 / 800x600). Every
+// ScaleWithScreenSize CanvasScaler is switched to match-height so vertical
+// layouts stay inside the display, while the extra width fills the screen
+// (native ScreenSpaceOverlay, no letterbox, no camera conversion).
+// Extra's "ModMenuUI" was ConstantPixelSize (310 px wide -> tiny on a phone),
+// so it is switched to the normal 640x480 match-height scale as well.
 [DefaultExecutionOrder(-9000)]
 public sealed class CrackHouseUiAspectFix : MonoBehaviour
 {
-	private Camera uiCamera;
 	private readonly HashSet<int> configured = new HashSet<int>();
 	private int lastSceneHandle = -999999;
 	private int lastW;
 	private int lastH;
 	private float nextPoll;
 
-	private void Awake()
-	{
-		EnsureCamera();
-	}
-
-	private void EnsureCamera()
-	{
-		if (uiCamera != null) return;
-		GameObject go = new GameObject("CrackHouseUIFullscreen");
-		go.hideFlags = HideFlags.HideInHierarchy | HideFlags.DontSave;
-		Object.DontDestroyOnLoad(go);
-		go.tag = "Untagged";
-		Camera c = go.AddComponent<Camera>();
-		c.orthographic = true;
-		c.orthographicSize = 5f;
-		c.nearClipPlane = 0.01f;
-		c.farClipPlane = 1000f;
-		c.clearFlags = CameraClearFlags.Depth;
-		c.cullingMask = 1 << 5;
-		c.depth = 95;
-		c.allowHDR = false;
-		c.allowMSAA = false;
-		c.useOcclusionCulling = false;
-		c.rect = new Rect(0f, 0f, 1f, 1f);
-		uiCamera = c;
-	}
-
 	private void Update()
 	{
-		EnsureCamera();
 		Scene active = SceneManager.GetActiveScene();
 		int handle = active.IsValid() ? active.handle : -1;
 		bool changed = handle != lastSceneHandle || Screen.width != lastW || Screen.height != lastH;
@@ -60,10 +31,6 @@ public sealed class CrackHouseUiAspectFix : MonoBehaviour
 			lastH = Screen.height;
 			configured.Clear();
 			nextPoll = 0f;
-		}
-		if (uiCamera != null && (uiCamera.rect.x != 0f || uiCamera.rect.y != 0f || uiCamera.rect.width != 1f || uiCamera.rect.height != 1f))
-		{
-			uiCamera.rect = new Rect(0f, 0f, 1f, 1f);
 		}
 		if (changed || Time.unscaledTime >= nextPoll)
 		{
@@ -93,28 +60,37 @@ public sealed class CrackHouseUiAspectFix : MonoBehaviour
 		}
 	}
 
-	private void ConfigureCanvas(Canvas c)
+	private static void ConfigureCanvas(Canvas c)
 	{
+		if (c == null) return;
 		GameObject go = c.gameObject;
-		if (go.name.StartsWith("CrackHouse")) return;
-		if (go.layer != 5)
+		CanvasScaler scaler = go.GetComponent<CanvasScaler>();
+		if (scaler == null) return;
+		if (scaler.referencePixelsPerUnit <= 0f) scaler.referencePixelsPerUnit = 100f;
+		if (scaler.dynamicPixelsPerUnit <= 0f) scaler.dynamicPixelsPerUnit = 1f;
+		if (go.name == "ModMenuUI")
 		{
-			Transform[] all = go.GetComponentsInChildren<Transform>(true);
-			for (int i = 0; i < all.Length; i++)
+			scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+			scaler.referenceResolution = new Vector2(640f, 480f);
+		}
+		if (scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
+		{
+			bool changed = false;
+			if (scaler.screenMatchMode != CanvasScaler.ScreenMatchMode.MatchWidthOrHeight)
 			{
-				if (all[i] != null) all[i].gameObject.layer = 5;
+				scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+				changed = true;
+			}
+			if (Mathf.Abs(scaler.matchWidthOrHeight - 1f) > 0.001f)
+			{
+				scaler.matchWidthOrHeight = 1f;
+				changed = true;
+			}
+			if (changed && c.gameObject.activeInHierarchy)
+			{
+				RectTransform rt = c.transform as RectTransform;
+				if (rt != null) LayoutRebuilder.MarkLayoutForRebuild(rt);
 			}
 		}
-		CanvasScaler scaler = go.GetComponent<CanvasScaler>();
-		if (scaler != null)
-		{
-			if (scaler.referencePixelsPerUnit <= 0f) scaler.referencePixelsPerUnit = 100f;
-			if (scaler.dynamicPixelsPerUnit <= 0f) scaler.dynamicPixelsPerUnit = 1f;
-		}
-		if (uiCamera == null) return;
-		c.renderMode = RenderMode.ScreenSpaceCamera;
-		c.worldCamera = uiCamera;
-		c.planeDistance = 10f;
-		uiCamera.cullingMask |= (1 << 5);
 	}
 }

@@ -1214,11 +1214,25 @@ for p in iter_files(ASSETS, TEXT_EXTS):
             changed_refs += cnt[0]
 log('rewrote guids in %d files, %d refs' % (changed_files, changed_refs))
 
-# CanvasScaler: keep the original scene settings (match-width / expand) so the
-# 4:3 menus stay laid out exactly as authored and the offscreen Transition
-# panel never covers the main menu buttons. The runtime UI camera fills the
-# whole screen (no 4:3 letterbox).
-log('CanvasScaler: original scene settings kept (no match-height rewrite)')
+# CanvasScaler: fit height (match-height). Every 4:3 menu/HUD was authored
+# for 640x480 or 800x600; matching height keeps the vertical layout inside
+# the phone screen while the extra width fills the full display (no letterbox
+# and nothing pushed off the top edge).
+scaler_re = re.compile(
+    r'(  m_UiScaleMode: 1\r?\n  m_ReferencePixelsPerUnit: [^\r\n]*\r?\n  m_ScaleFactor: [^\r\n]*\r?\n'
+    r'  m_ReferenceResolution: \{[^\r\n]*\}\r?\n  m_ScreenMatchMode: )\d+(\r?\n  m_MatchWidthOrHeight: )[^\r\n]+')
+scaler_files = 0
+scaler_changes = 0
+for p in iter_files(ASSETS, {'.unity', '.prefab'}):
+    s = read_text(p)
+    if not s or 'm_MatchWidthOrHeight' not in s:
+        continue
+    ns, cnt = scaler_re.subn(lambda m: m.group(1) + '0' + m.group(2) + '1', s)
+    if cnt:
+        write_text(p, ns)
+        scaler_files += 1
+        scaler_changes += cnt
+log('CanvasScaler match-height patched: %d scalers in %d files' % (scaler_changes, scaler_files))
 
 # Remove dangling UnityEvent persistent calls with no target (OnColorChanged on
 # the NewFile Play button) so the following SaveAndMenu call always runs.
@@ -1367,59 +1381,8 @@ if nqs2 != nqs:
     write_text(qs_path, nqs2)
     log('patched QualitySettings Very Low: full textures + anisotropic filtering')
 
-# ------------------------------------------------ Android texture compression (ASTC 6x6)
-# Full-resolution textures are kept (max 2048), but Android uses ASTC_RGBA_6x6
-# (3.56 bpp instead of 32 bpp RGBA). This cuts texture memory and asset size by
-# ~8x: School/PosterRoom no longer OOM on load, loading is much faster and
-# texture bandwidth (School FPS) drops dramatically.
-def patch_texture_meta_astc():
-    import glob
-    metas = []
-    for root, dirs, files in os.walk(ASSETS):
-        for f in files:
-            if f.lower().endswith('.meta'):
-                mp = os.path.join(root, f)
-                t = read_text(mp)
-                if 'TextureImporter:' in t and 'platformSettings:' in t:
-                    metas.append((mp, t))
-    changed = 0
-    already = 0
-    android_block = (
-        '  - serializedVersion: 3\n'
-        '    buildTarget: Android\n'
-        '    maxTextureSize: 2048\n'
-        '    resizeAlgorithm: 0\n'
-        '    textureFormat: 56\n'
-        '    textureCompression: 2\n'
-        '    compressionQuality: 50\n'
-        '    crunchedCompression: 0\n'
-        '    allowsAlphaSplitting: 0\n'
-        '    overridden: 1\n'
-        '    androidETC2FallbackOverride: 0\n'
-        '    forceMaximumCompressionQuality_BC6H_BC7: 0\n')
-    for mp, t in metas:
-        if 'buildTarget: Android' in t:
-            t2 = re.sub(r'(    buildTarget: Android\r?\n(?:    [^\r\n]*\r?\n)*?    textureFormat: )-?\d+', r'\g<1>56', t, count=1)
-            if t2 != t:
-                write_text(mp, t2)
-                changed += 1
-            else:
-                already += 1
-            continue
-        # Insert Android entry right before spriteSheet: (end of platformSettings list)
-        idx = t.find('  platformSettings:')
-        sp = t.find('  spriteSheet:', idx)
-        if idx < 0 or sp < 0:
-            continue
-        # detect line ending
-        nl = '\r\n' if '\r\n' in t else '\n'
-        blk = android_block if nl == '\n' else android_block.replace('\n', '\r\n')
-        t2 = t[:sp] + blk + t[sp:]
-        write_text(mp, t2)
-        changed += 1
-    log('Android ASTC texture metas: patched=%d already=%d total=%d' % (changed, already, len(metas)))
-
-patch_texture_meta_astc()
+# Textures keep the original full-quality import settings (no ASTC rewrite).
+log('textures: original full-quality import metas kept')
 
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')

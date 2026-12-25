@@ -10,7 +10,8 @@ public static class CrackHousePortInit
 	{
 		QualitySettings.SetQualityLevel(0, true);
 		QualitySettings.vSyncCount = 0;
-		Application.targetFrameRate = 70;
+		QualitySettings.antiAliasing = 4;
+		Application.targetFrameRate = 90;
 		Application.runInBackground = true;
 		float rd = PlayerPrefs.GetFloat("RenderDistance");
 		if (rd <= 0f || Mathf.Abs(rd - 85f) < 0.5f || rd > 500f)
@@ -21,7 +22,7 @@ public static class CrackHousePortInit
 		PlayerPrefs.SetInt("modmenu", 1);
 		PlayerPrefs.SetInt("DebugMode", 1);
 		PlayerPrefs.SetInt("FirstTime", 1);
-		PlayerPrefs.SetInt("MaxFps", 70);
+		PlayerPrefs.SetInt("MaxFps", 90);
 		// SettingsManager treats VSync==2 as on (which overrides targetFrameRate).
 		// 1 = off, so the 70 FPS target actually sticks.
 		PlayerPrefs.SetFloat("VSync", 1f);

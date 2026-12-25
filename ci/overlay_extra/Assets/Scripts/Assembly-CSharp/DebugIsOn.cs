@@ -62,7 +62,12 @@ public class DebugIsOn : MonoBehaviour
 		Time.timeScale = 0f;
 		if (GameControllerScript.current != null)
 		{
-			if (GameControllerScript.current.itemList != null) GameControllerScript.current.itemList.SetActive(true);
+			if (GameControllerScript.current.itemList != null)
+			{
+				GameControllerScript.current.itemList.SetActive(true);
+				RectTransform ilrt = GameControllerScript.current.itemList.transform as RectTransform;
+				if (ilrt != null) ilrt.localScale = new Vector3(1.6f, 1.6f, 1f);
+			}
 		}
 		if (itemlist != null) itemlist.PopulatePage();
 	}

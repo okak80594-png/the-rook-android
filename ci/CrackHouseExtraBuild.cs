@@ -53,30 +53,6 @@ public class CrackHouseExtraManifestPostprocessor : IPostGenerateGradleAndroidPr
     }
 }
 
-// Belt-and-suspenders: also force full-res ASTC 6x6 for Android on first import.
-public class CrackHouseExtraTexturePostprocessor : AssetPostprocessor
-{
-    private void OnPreprocessTexture()
-    {
-        try
-        {
-            if (!assetPath.StartsWith("Assets/Texture2D/")) return;
-            TextureImporter ti = assetImporter as TextureImporter;
-            if (ti == null) return;
-            TextureImporterPlatformSettings ps = ti.GetPlatformTextureSettings("Android");
-            ps.overridden = true;
-            ps.maxTextureSize = 2048;
-            ps.format = TextureImporterFormat.ASTC_RGBA_6x6;
-            ps.compressionQuality = 50;
-            ti.SetPlatformTextureSettings(ps);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[CrackHouseExtraBuild] texture ASTC setup failed for " + assetPath + ": " + e.Message);
-        }
-    }
-}
-
 public static class CrackHouseExtraBuild
 {
     public static void PerformBuild()

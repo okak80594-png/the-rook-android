@@ -227,9 +227,8 @@ public static class CrackHouseMobileInput
 		case KeyCode.Q:
 			return ActionHeld("Drop");
 		case KeyCode.Tab:
-			return ActionHeld("Tab");
 		case KeyCode.M:
-			return ActionHeld("Map");
+			return ActionHeld("Tab");
 		case KeyCode.Escape:
 		case KeyCode.X:
 			return ActionHeld("Pause");
@@ -259,9 +258,8 @@ public static class CrackHouseMobileInput
 		case KeyCode.Q:
 			return ActionDown("Drop");
 		case KeyCode.Tab:
-			return ActionDown("Tab");
 		case KeyCode.M:
-			return ActionDown("Map");
+			return ActionDown("Tab");
 		case KeyCode.Escape:
 		case KeyCode.X:
 			return ActionDown("Pause");
@@ -291,9 +289,8 @@ public static class CrackHouseMobileInput
 		case KeyCode.Q:
 			return ActionUp("Drop");
 		case KeyCode.Tab:
-			return ActionUp("Tab");
 		case KeyCode.M:
-			return ActionUp("Map");
+			return ActionUp("Tab");
 		case KeyCode.Escape:
 		case KeyCode.X:
 			return ActionUp("Pause");
