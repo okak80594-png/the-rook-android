@@ -17,8 +17,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 	private const float UseSize = 76f;
 	private const float ActionSize = 70f;
 	private const float PauseSize = 42f;
-	private const float JoystickSize = 86f;
-	private const float JoystickRegionSize = 96f;
+	private const float JoystickSize = 150f;
+	private const float JoystickRegionSize = 170f;
 	private const float UiButtonScale = 0.72f;
 	private const float UiButtonGap = 0.14f;
 
@@ -213,7 +213,8 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 			addon.enabled = false;
 		}
 
-		// Shrink the joystick (prefab native size is 150, dynamic region ~172).
+		// Joystick back at the full prefab scale (150, touch region 170) so it is
+		// comfortable on a phone; only the action cluster stays compact.
 		Transform joyRegionT = panelT.Find("Joystick-Region");
 		if (joyRegionT != null)
 		{
@@ -225,7 +226,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 				rrt.pivot = new Vector2(0.5f, 0.5f);
 				rrt.sizeDelta = new Vector2(JoystickRegionSize, JoystickRegionSize);
 				rrt.localScale = Vector3.one;
-				rrt.anchoredPosition = new Vector2(90f, 84f);
+				rrt.anchoredPosition = new Vector2(100f, 96f);
 			}
 		}
 		joystick = FindControl<TouchJoystick>(panelT, "Joystick-Region/Joystick");
