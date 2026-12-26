@@ -19,10 +19,21 @@ public static class CrackHouseSceneLoader
 	private static string pendingName;
 	private static int pendingIndex = -1;
 	private static bool pendingByName;
+	private static float progress;
 
 	public static bool IsBusy
 	{
 		get { return pending || running; }
+	}
+
+	public static float Progress
+	{
+		get { return progress; }
+	}
+
+	internal static void SetProgress(float value)
+	{
+		progress = Mathf.Clamp01(value);
 	}
 
 	public static bool IsTransitionScene(string sceneName)
@@ -84,5 +95,6 @@ public static class CrackHouseSceneLoader
 	internal static void SetRunning(bool value)
 	{
 		running = value;
+		if (value) progress = 0.01f;
 	}
 }

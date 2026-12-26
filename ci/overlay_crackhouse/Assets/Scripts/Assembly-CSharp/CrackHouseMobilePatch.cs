@@ -53,6 +53,9 @@ public static class CrackHouseMobilePatch
 	private static Animator finaleAnimator;
 	private static bool finaleReleased;
 	private static int hudFixedScene = -999999;
+	private static int warningSceneHandle = -999999;
+	private static float warningSince;
+	private static bool warningTap;
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 	private static void Init()
@@ -150,6 +153,8 @@ public static class CrackHouseMobilePatch
 		CrackHouseFastFind.Reset();
 		CrackHouseMobileInput.ClearAll();
 		CrackHouseMobileControls.ResetForSceneLoad();
+		warningSceneHandle = -999999;
+		warningTap = false;
 	}
 
 	private static void ApplyFrameRate()
@@ -231,6 +236,8 @@ public static class CrackHouseMobilePatch
 		hudFixedScene = -999999;
 		CrackHouseFastFind.Reset();
 		CrackHouseMobileInput.ClearAll();
+		warningSceneHandle = -999999;
+		warningTap = false;
 		nextFpsPoll = 0f;
 		nextCameraGuard = 0f;
 		heartbeatCount = 0;
@@ -562,7 +569,50 @@ public static class CrackHouseMobilePatch
 			nextMenuPoll = Time.unscaledTime + 0.15f;
 			UnlockMenuModes();
 		}
+		HandleWarning();
 		HandleTab();
+	}
+
+	// Warning scene must advance on a tap/key AND never get stuck if the load
+	// request arrives while the previous scene is still finalizing. The old
+	// Canvas script set a one-shot "loading" flag and dropped the request, so
+	// any touch (or a slow first frame) froze the screen forever.
+	private static void HandleWarning()
+	{
+		Scene scene = SceneManager.GetActiveScene();
+		if (scene.name != "Warning")
+		{
+			warningSceneHandle = -999999;
+			warningTap = false;
+			return;
+		}
+		if (scene.handle != warningSceneHandle)
+		{
+			warningSceneHandle = scene.handle;
+			warningSince = Time.unscaledTime;
+			warningTap = false;
+		}
+		if (!warningTap)
+		{
+			int tc = Input.touchCount;
+			for (int i = 0; i < tc; i++)
+			{
+				if (Input.GetTouch(i).phase == TouchPhase.Began)
+				{
+					warningTap = true;
+					break;
+				}
+			}
+			if (!warningTap && (Input.GetMouseButtonDown(0) || Input.anyKeyDown))
+			{
+				warningTap = true;
+			}
+		}
+		if ((warningTap || Time.unscaledTime - warningSince >= 6f) && !CrackHouseSceneLoader.IsBusy)
+		{
+			warningTap = false;
+			CrackHouseMobilePatch.RequestScene("SaveFileSelection");
+		}
 	}
 
 	private static void ScanDebugScene(Scene scene)

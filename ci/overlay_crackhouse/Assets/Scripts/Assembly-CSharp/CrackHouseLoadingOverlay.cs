@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -7,15 +8,7 @@ using UnityEngine.SceneManagement;
 public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 {
 	private bool running;
-	private bool loading;
-	private float progress;
-	private string sceneLabel = "";
-	private string phaseLabel = "";
-	private Texture2D white;
-	private GUIStyle titleStyle;
-	private GUIStyle subStyle;
-	private GUIStyle pctStyle;
-	private int fontH;
+	private readonly List<GameObject> carriedUi = new List<GameObject>();
 
 	private void Awake()
 	{
@@ -31,11 +24,8 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 		if (CrackHouseSceneLoader.TakeRequest(out name, out idx, out byIndex))
 		{
 			running = true;
-			loading = true;
 			CrackHouseSceneLoader.SetRunning(true);
-			sceneLabel = name;
-			phaseLabel = "PREPARING";
-			progress = 0.01f;
+			CrackHouseSceneLoader.SetProgress(0.01f);
 			StartCoroutine(RunLoad(name, idx, byIndex));
 		}
 	}
@@ -47,6 +37,51 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 	private static bool NeedsDeepCleanup(string sceneName)
 	{
 		return sceneName == "School" || sceneName == "NeilHouse";
+	}
+
+	// Keep the game's own loading screen (BusLoading / Loading / SaveFile's
+	// Load) visible while the old scene roots are destroyed and the next
+	// scene loads. No custom IMGUI overlay is drawn anymore.
+	private void PreserveNativeLoadingUi(Scene old)
+	{
+		LoadingScreen[] screens = UnityEngine.Object.FindObjectsOfType<LoadingScreen>();
+		for (int i = 0; i < screens.Length; i++)
+		{
+			LoadingScreen ls = screens[i];
+			if (ls == null || !ls.enabled) continue;
+			GameObject go = ls.gameObject;
+			if (go == null || go.scene != old || !go.activeInHierarchy) continue;
+			CarryUi(go);
+		}
+		if (old.name == "SaveFileSelection")
+		{
+			GameObject[] roots = old.GetRootGameObjects();
+			for (int i = 0; i < roots.Length; i++)
+			{
+				GameObject root = roots[i];
+				if (root != null && root.name == "Load" && root.activeInHierarchy)
+				{
+					CarryUi(root);
+				}
+			}
+		}
+	}
+
+	private void CarryUi(GameObject go)
+	{
+		if (go == null || carriedUi.Contains(go)) return;
+		go.transform.SetParent(null, true);
+		UnityEngine.Object.DontDestroyOnLoad(go);
+		carriedUi.Add(go);
+	}
+
+	private void DestroyCarriedUi()
+	{
+		for (int i = 0; i < carriedUi.Count; i++)
+		{
+			if (carriedUi[i] != null) Destroy(carriedUi[i]);
+		}
+		carriedUi.Clear();
 	}
 
 	private IEnumerator RunLoad(string sceneName, int buildIndex, bool useIndex)
@@ -64,6 +99,7 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 			bool deep = old.IsValid() && NeedsDeepCleanup(old.name);
 			if (old.IsValid() && old.isLoaded)
 			{
+				PreserveNativeLoadingUi(old);
 				GameObject[] roots = old.GetRootGameObjects();
 				for (int i = 0; i < roots.Length; i++)
 				{
@@ -72,8 +108,7 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 			}
 			if (deep)
 			{
-				phaseLabel = "CLEANING MEMORY";
-				progress = 0.05f;
+				CrackHouseSceneLoader.SetProgress(0.05f);
 				yield return null;
 
 				// Load the tiny empty transition scene first: a real Single-mode
@@ -87,31 +122,30 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 					{
 						while (!trans.isDone)
 						{
-							progress = Mathf.Lerp(0.05f, 0.28f, Mathf.Clamp01(trans.progress / 0.9f));
+							CrackHouseSceneLoader.SetProgress(Mathf.Lerp(0.05f, 0.28f, Mathf.Clamp01(trans.progress / 0.9f)));
 							yield return null;
 						}
 					}
 				}
-				progress = 0.3f;
+				CrackHouseSceneLoader.SetProgress(0.30f);
 				AsyncOperation unloadOp = null;
 				try { unloadOp = Resources.UnloadUnusedAssets(); } catch (Exception) { }
 				if (unloadOp != null)
 				{
 					while (!unloadOp.isDone)
 					{
-						progress = Mathf.Lerp(0.3f, 0.42f, Mathf.Clamp01(unloadOp.progress));
+						CrackHouseSceneLoader.SetProgress(Mathf.Lerp(0.30f, 0.42f, Mathf.Clamp01(unloadOp.progress)));
 						yield return null;
 					}
 				}
 				// One managed collection after the native unload frees the old
 				// scene wrappers; the second redundant GC cost ~hundreds of ms.
 				try { GC.Collect(); } catch (Exception) { }
-				progress = 0.45f;
+				CrackHouseSceneLoader.SetProgress(0.45f);
 			}
 			else
 			{
-				phaseLabel = "LOADING SCENE";
-				progress = 0.1f;
+				CrackHouseSceneLoader.SetProgress(0.15f);
 				yield return null;
 			}
 
@@ -132,71 +166,23 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 			}
 			if (op != null)
 			{
-				float startP = deep ? 0.45f : 0.1f;
+				float startP = deep ? 0.45f : 0.15f;
 				while (!op.isDone)
 				{
 					float p = Mathf.Clamp01(op.progress / 0.9f);
-					progress = Mathf.Lerp(startP, 1f, p);
+					CrackHouseSceneLoader.SetProgress(Mathf.Lerp(startP, 1f, p));
 					yield return null;
 				}
 			}
-			progress = 1f;
+			CrackHouseSceneLoader.SetProgress(1f);
 			yield return null;
 		}
 		finally
 		{
-			loading = false;
 			CrackHouseSceneLoader.SetRunning(false);
 			running = false;
+			DestroyCarriedUi();
 			CrackHouseCrashGuard.Note("Staged load done: " + SceneManager.GetActiveScene().name);
 		}
-	}
-
-	private void OnGUI()
-	{
-		if (!loading) return;
-		if (white == null)
-		{
-			white = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-			white.hideFlags = HideFlags.HideAndDontSave;
-			white.SetPixel(0, 0, Color.white);
-			white.Apply();
-		}
-		int sh = Screen.height;
-		if (titleStyle == null || fontH != sh)
-		{
-			fontH = sh;
-			titleStyle = new GUIStyle(GUI.skin.label);
-			titleStyle.alignment = TextAnchor.MiddleCenter;
-			titleStyle.fontStyle = FontStyle.Bold;
-			titleStyle.normal.textColor = Color.white;
-			titleStyle.fontSize = Mathf.Max(18, Mathf.RoundToInt(sh * 0.07f));
-			subStyle = new GUIStyle(GUI.skin.label);
-			subStyle.alignment = TextAnchor.MiddleCenter;
-			subStyle.normal.textColor = new Color(0.85f, 0.85f, 0.88f, 1f);
-			subStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(sh * 0.034f));
-			pctStyle = new GUIStyle(subStyle);
-			pctStyle.fontStyle = FontStyle.Bold;
-			pctStyle.normal.textColor = Color.white;
-		}
-		Color old = GUI.color;
-		GUI.color = new Color(0.035f, 0.035f, 0.045f, 1f);
-		GUI.DrawTexture(new Rect(0f, 0f, Screen.width, sh), white);
-		GUI.color = old;
-		float w = Screen.width;
-		float h = sh;
-		float titleY = h * 0.32f;
-		GUI.Label(new Rect(0f, titleY, w, h * 0.12f), "LOADING...", titleStyle);
-		GUI.Label(new Rect(0f, titleY + h * 0.105f, w, h * 0.08f), sceneLabel, subStyle);
-		float barW = Mathf.Min(w * 0.56f, h * 1.7f);
-		float barH = Mathf.Max(10f, h * 0.022f);
-		Rect bar = new Rect((w - barW) * 0.5f, h * 0.56f, barW, barH);
-		GUI.color = new Color(1f, 1f, 1f, 0.18f);
-		GUI.DrawTexture(bar, white);
-		GUI.color = new Color(1f, 0.72f, 0.18f, 1f);
-		GUI.DrawTexture(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(progress), bar.height), white);
-		GUI.color = old;
-		GUI.Label(new Rect(0f, bar.yMax + h * 0.02f, w, h * 0.07f),
-			phaseLabel + "  " + Mathf.RoundToInt(Mathf.Clamp01(progress) * 100f) + "%", pctStyle);
 	}
 }

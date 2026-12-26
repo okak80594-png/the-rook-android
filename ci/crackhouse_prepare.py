@@ -452,37 +452,32 @@ patch_script_exact(
     os.path.join(asm_cs, 'StartScreen.cs'),
     [('yield return new WaitForSeconds(4.5f);', 'yield return new WaitForSeconds(0.15f);')],
     'StartScreen (short splash wait)')
-patch_script_exact(
-    os.path.join(asm_cs, 'SaveFileScreen.cs'),
-    [('yield return new WaitForSeconds(1.5f);', 'yield return new WaitForSeconds(0.05f);')],
-    'SaveFileScreen (short load wait)')
+# SaveFileSelection keeps its original 1.5s native "LOADING" animation;
+# the staged loader carries that screen across the MainMenu load.
+log('SaveFileScreen left as original (normal save load)')
 
 warn_path = os.path.join(asm_cs, 'WarningScreenScript.cs')
 if os.path.isfile(warn_path):
     write_text(warn_path, '''using UnityEngine;
-using UnityEngine.SceneManagement;
 
 public class WarningScreenScript : MonoBehaviour
 {
-    private float elapsed;
-    private bool loading;
+    private bool advance;
 
     private void Update()
     {
-        elapsed += Time.unscaledDeltaTime;
-        if (loading)
+        if (Input.anyKeyDown)
         {
-            return;
+            advance = true;
         }
-        if (elapsed >= 0.25f || Input.anyKeyDown)
+        if (advance && !CrackHouseSceneLoader.IsBusy)
         {
-            loading = true;
-            SceneManager.LoadScene("SaveFileSelection");
+            CrackHouseMobilePatch.RequestScene("SaveFileSelection");
         }
     }
 }
 ''')
-    log('patched WarningScreenScript (unscaled auto-continue + tap)')
+    log('patched WarningScreenScript (tap retries until loader free)')
 else:
     log('WARNING WarningScreenScript.cs missing')
 
@@ -962,12 +957,33 @@ ls = read_text(ls_path)
 if ls:
     old_load = 'operation = SceneManager.LoadSceneAsync(sceneIndex);'
     ls2 = ls.replace(old_load, 'operation = null;\n\t\tCrackHouseMobilePatch.RequestScene(sceneIndex);')
-    ls2 = ls2.replace('if (!operation.isDone)', 'if (operation != null && !operation.isDone)')
-    if ls2 != ls:
+    old_upd = '''\tpublic void Update()
+\t{
+\t\tif (!operation.isDone)
+\t\t{
+\t\t\tfloat value = Mathf.Clamp01(operation.progress / 0.9f);
+\t\t\tvalueSlide.value = value;
+\t\t}
+\t}'''
+    new_upd = '''\tpublic void Update()
+\t{
+\t\tif (operation != null && !operation.isDone)
+\t\t{
+\t\t\tfloat value = Mathf.Clamp01(operation.progress / 0.9f);
+\t\t\tvalueSlide.value = value;
+\t\t}
+\t\telse if (CrackHouseSceneLoader.IsBusy && valueSlide != null)
+\t\t{
+\t\t\tvalueSlide.value = CrackHouseSceneLoader.Progress;
+\t\t}
+\t}'''
+    upd_cnt = ls2.count(old_upd)
+    ls2 = ls2.replace(old_upd, new_upd)
+    if ls2 != ls and upd_cnt == 1:
         write_text(ls_path, ls2)
-        log('patched LoadingScreen (staged scene request + null-safe progress)')
+        log('patched LoadingScreen (staged request + native slider progress)')
     else:
-        log('WARNING LoadingScreen patch matched nothing')
+        log('WARNING LoadingScreen patch mismatch (upd=%d)' % upd_cnt)
 
 # Every scene switch goes through the staged loader: destroy old scene roots
 # + UnloadUnusedAssets BEFORE the next heavy (uncompressed) scene loads.
