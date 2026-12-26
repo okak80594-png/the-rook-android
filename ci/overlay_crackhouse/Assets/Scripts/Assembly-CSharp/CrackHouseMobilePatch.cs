@@ -389,6 +389,37 @@ public static class CrackHouseMobilePatch
 			{
 				OptimizeMainMenu(activeSc);
 			}
+			if (activeSc.IsValid() && activeSc.isLoaded && activeSc.name == "School")
+			{
+				OptimizeSchoolObstacles();
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+	}
+
+	// School has ~2500 NavMeshObstacles on static walls/props. Non-carving
+	// obstacles only add per-agent avoidance work; the baked NavMesh already
+	// blocks static geometry, so disable the redundant scenery ones once.
+	private static void OptimizeSchoolObstacles()
+	{
+		try
+		{
+			NavMeshObstacle[] obstacles = Object.FindObjectsOfType<NavMeshObstacle>();
+			int disabled = 0;
+			for (int i = 0; i < obstacles.Length; i++)
+			{
+				NavMeshObstacle ob = obstacles[i];
+				if (ob == null || ob.carving || !ob.enabled) continue;
+				string n = ob.gameObject.name;
+				if (n.StartsWith("Wall") || n.StartsWith("Grass") || n.StartsWith("Poster") || n.StartsWith("Ceiling") || n.StartsWith("Floor") || n.StartsWith("Window"))
+				{
+					ob.enabled = false;
+					disabled++;
+				}
+			}
+			CrackHouseCrashGuard.Note("School redundant obstacles disabled: " + disabled);
 		}
 		catch (System.Exception)
 		{

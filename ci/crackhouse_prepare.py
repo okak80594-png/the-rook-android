@@ -2019,6 +2019,15 @@ patch_scene_scale('Scenes/School.unity', ['517'], 'JumpRopeUI', 'build25')
 patch_scene_scale('Scenes/School.unity', ['7639'], 'DTJumpRopeUI', 'build25')
 
 
+# ------------------------------------------------ build 26 fixes
+try:
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import crackhouse_build26
+    crackhouse_build26.patch(PROJ, log)
+except Exception as exc:
+    log('WARNING build26 crashed:', repr(exc))
+
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_crackhouse')
 ov_count = 0
