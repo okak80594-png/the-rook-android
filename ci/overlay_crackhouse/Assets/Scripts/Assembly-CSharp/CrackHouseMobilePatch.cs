@@ -62,6 +62,9 @@ public static class CrackHouseMobilePatch
 	private static int warningSceneHandle = -999999;
 	private static float warningSince;
 	private static bool warningTap;
+	private static Transform timerHolder;
+	private static Quaternion timerBaseRot = Quaternion.identity;
+	private static float beatPulseStart = -100f;
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 	private static void Init()
@@ -138,6 +141,7 @@ public static class CrackHouseMobilePatch
 		EnsureRunner();
 		ApplyFrameRate();
 		ResetSceneState();
+		CaptureTimerBase(scene);
 		CrackHouseCrashGuard.Note("Apply start: " + scene.name);
 		Apply();
 		CrackHouseCrashGuard.Note("Apply done: " + scene.name);
@@ -190,6 +194,9 @@ public static class CrackHouseMobilePatch
 		CrackHouseMobileControls.ResetForSceneLoad();
 		warningSceneHandle = -999999;
 		warningTap = false;
+		timerHolder = null;
+		timerBaseRot = Quaternion.identity;
+		beatPulseStart = -100f;
 	}
 
 	private static void ApplyFrameRate()
@@ -275,6 +282,9 @@ public static class CrackHouseMobilePatch
 		CrackHouseMobileInput.ClearAll();
 		warningSceneHandle = -999999;
 		warningTap = false;
+		timerHolder = null;
+		timerBaseRot = Quaternion.identity;
+		beatPulseStart = -100f;
 		nextFpsPoll = 0f;
 		nextCameraGuard = 0f;
 		heartbeatCount = 0;
@@ -1068,6 +1078,93 @@ public static class CrackHouseMobilePatch
 			}
 		}
 	}
+	// Capture the authored rest rotation of the HUD TimerHolder during
+	// sceneLoaded, before Start()/the HUD Animator can touch it. The School
+	// scene authors it at 180 degrees; falling back to identity would flip
+	// the timer icon. If the capture is missed, TickHudBeat uses the rotation
+	// it sees when first locating the object.
+	private static Transform FindDeep(Transform root, string name)
+	{
+		if (root == null) return null;
+		if (root.name == name) return root;
+		for (int i = 0; i < root.childCount; i++)
+		{
+			Transform found = FindDeep(root.GetChild(i), name);
+			if (found != null) return found;
+		}
+		return null;
+	}
+
+	private static void CaptureTimerBase(Scene scene)
+	{
+		timerHolder = null;
+		timerBaseRot = Quaternion.identity;
+		beatPulseStart = -100f;
+		try
+		{
+			if (!scene.IsValid() || !scene.isLoaded) return;
+			if (scene.name != "School" && scene.name != "NeilHouse") return;
+			GameObject[] roots = scene.GetRootGameObjects();
+			Transform found = null;
+			for (int i = 0; i < roots.Length && found == null; i++)
+			{
+				if (roots[i] != null) found = FindDeep(roots[i].transform, "TimerHolder");
+			}
+			if (found != null)
+			{
+				timerHolder = found;
+				timerBaseRot = found.localRotation;
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+	}
+
+	public static void NotifyBeat()
+	{
+		beatPulseStart = Time.unscaledTime;
+	}
+
+	// Runtime beat pulse for the HUD timer icon (Baldi head): rotates the
+	// TimerHolder briefly on every music beat in LateUpdate, independent of
+	// the HUD Animator state machine. Restores the exact original rotation.
+	public static void TickHudBeat()
+	{
+		try
+		{
+			if (timerHolder == null)
+			{
+				Scene sc = SceneManager.GetActiveScene();
+				if (sc.name != "School" && sc.name != "NeilHouse") return;
+				if (gc == null) gc = CrackHouseFastFind.CachedGameController();
+				if (gc != null && gc.hud != null)
+				{
+					timerHolder = gc.hud.transform.Find("TimerHolder");
+				}
+				if (timerHolder == null)
+				{
+					GameObject hudGo = GameObject.Find("Hud");
+					if (hudGo != null) timerHolder = hudGo.transform.Find("TimerHolder");
+				}
+				if (timerHolder == null) return;
+				timerBaseRot = timerHolder.localRotation;
+				beatPulseStart = -100f;
+			}
+			float elapsed = Time.unscaledTime - beatPulseStart;
+			if (elapsed < 0f || elapsed > 0.55f)
+			{
+				if (timerHolder.localRotation != timerBaseRot) timerHolder.localRotation = timerBaseRot;
+				return;
+			}
+			float p = elapsed / 0.55f;
+			float deg = Mathf.Sin(p * Mathf.PI) * 7f * (1f - 0.35f * p);
+			timerHolder.localRotation = timerBaseRot * Quaternion.AngleAxis(deg, Vector3.forward);
+		}
+		catch (System.Exception)
+		{
+		}
+	}
 }
 
 internal sealed class CrackHouseMobileRuntimeRunner : MonoBehaviour
@@ -1075,5 +1172,10 @@ internal sealed class CrackHouseMobileRuntimeRunner : MonoBehaviour
 	private void Update()
 	{
 		CrackHouseMobilePatch.Poll();
+	}
+
+	private void LateUpdate()
+	{
+		CrackHouseMobilePatch.TickHudBeat();
 	}
 }
