@@ -11,7 +11,7 @@ using UnityEngine.UI;
 //  - Debug Menu unlocked from the start (Debug toggle visible + on), and the
 //    original Bolt graph on "Mod Menu Handler" replaced by equivalent code
 //    (Debug toggle -> gc.ENABLED + Modmenu root, Tab -> Mod menu 2 + mute).
-//  - staged scene loading (unload old scene before loading the next) + lowMemory cleanup.
+//  - staged scene loading (unload old scene before loading the next) + deferred lowMemory cleanup.
 public static class CrackHouseMobilePatch
 {
 	private static bool hooked;
@@ -45,6 +45,9 @@ public static class CrackHouseMobilePatch
 	private static float nextCameraGuard;
 	private static float nextHeartbeat;
 	private static int heartbeatCount;
+	private static float lowMemoryCleanupAt = -1f;
+	private static float lastLowMemoryAt = -100f;
+	private static float nextAllowedCleanup;
 
 	private static readonly List<Camera> extraCameras = new List<Camera>();
 
@@ -85,13 +88,39 @@ public static class CrackHouseMobilePatch
 		catch (System.Exception)
 		{
 		}
-		// While a staged load is between scenes the loader already runs
-		// GC + UnloadUnusedAssets; don't compete with it.
-		if (CrackHouseSceneLoader.IsBusy)
+		lastLowMemoryAt = Time.unscaledTime;
+		// Never run GC.Collect / UnloadUnusedAssets inside the callback:
+		// doing that synchronously under memory pressure stalled/killed the
+		// app. Defer one throttled async unused-assets pass instead.
+		if (lowMemoryCleanupAt < 0f)
 		{
-			return;
+			lowMemoryCleanupAt = Time.unscaledTime + 2f;
 		}
-		DoMemoryCleanup(true);
+	}
+
+	internal static bool IsMemoryPressured()
+	{
+		if (lowMemoryCleanupAt >= 0f) return true;
+		return Time.unscaledTime - lastLowMemoryAt < 20f;
+	}
+
+	private static void HandleLowMemoryCleanup()
+	{
+		if (lowMemoryCleanupAt < 0f) return;
+		float now = Time.unscaledTime;
+		if (now < lowMemoryCleanupAt) return;
+		if (CrackHouseSceneLoader.IsBusy || CrackHouseSceneLoader.IsPreloading) return;
+		lowMemoryCleanupAt = -1f;
+		if (now < nextAllowedCleanup) return;
+		nextAllowedCleanup = now + 30f;
+		try
+		{
+			Resources.UnloadUnusedAssets();
+			CrackHouseCrashGuard.Note("unused assets unload requested");
+		}
+		catch (System.Exception)
+		{
+		}
 	}
 
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -100,6 +129,14 @@ public static class CrackHouseMobilePatch
 		{
 			CrackHouseCrashGuard.Note("OnSceneLoaded (transition scene): " + scene.name);
 			return;
+		}
+		if (mode == LoadSceneMode.Additive)
+		{
+			bool preloadActivation = CrackHouseSceneLoader.IsPreloadActivation(scene.name);
+			// Additive preload: make the newly activated scene active BEFORE
+			// ResetSceneState/Apply so they target School, not the old menu.
+			try { SceneManager.SetActiveScene(scene); } catch (System.Exception) { }
+			CrackHouseCrashGuard.Note(preloadActivation ? ("Preload activated: " + scene.name) : ("Additive activated: " + scene.name));
 		}
 		try { Application.backgroundLoadingPriority = ThreadPriority.BelowNormal; } catch (System.Exception) { }
 		CrackHouseCrashGuard.Note("OnSceneLoaded begin: " + scene.name);
@@ -524,6 +561,7 @@ public static class CrackHouseMobilePatch
 
 	internal static void Poll()
 	{
+		HandleLowMemoryCleanup();
 		if (Time.unscaledTime >= nextFpsPoll)
 		{
 			nextFpsPoll = Time.unscaledTime + 1f;
@@ -964,22 +1002,6 @@ public static class CrackHouseMobilePatch
 			{
 				debugInfo.SetActive(false);
 			}
-		}
-	}
-
-	private static void DoMemoryCleanup(bool aggressive)
-	{
-		try
-		{
-			if (aggressive)
-			{
-				System.GC.Collect();
-			}
-			Resources.UnloadUnusedAssets();
-			CrackHouseCrashGuard.Note("memory cleanup" + (aggressive ? " (lowMemory)" : ""));
-		}
-		catch (System.Exception)
-		{
 		}
 	}
 }

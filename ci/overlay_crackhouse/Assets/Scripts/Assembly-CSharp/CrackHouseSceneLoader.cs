@@ -20,10 +20,37 @@ public static class CrackHouseSceneLoader
 	private static int pendingIndex = -1;
 	private static bool pendingByName;
 	private static float progress;
+	private static bool preloading;
+	private static string preloadActivatingScene;
 
 	public static bool IsBusy
 	{
 		get { return pending || running; }
+	}
+
+	public static bool HasPending
+	{
+		get { return pending; }
+	}
+
+	public static bool IsPreloading
+	{
+		get { return preloading; }
+	}
+
+	internal static void SetPreloading(bool value)
+	{
+		preloading = value;
+	}
+
+	internal static void SetPreloadActivating(string sceneName)
+	{
+		preloadActivatingScene = sceneName;
+	}
+
+	public static bool IsPreloadActivation(string sceneName)
+	{
+		return !string.IsNullOrEmpty(sceneName) && preloadActivatingScene == sceneName;
 	}
 
 	public static float Progress
