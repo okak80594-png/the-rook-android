@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -44,6 +45,8 @@ public static class CrackHouseMobilePatch
 	private static float nextFpsPoll;
 	private static float nextCameraGuard;
 	private static float nextHeartbeat;
+	private static Camera menuPreviewCamera;
+	private static float nextMenuPreviewRender;
 	private static int heartbeatCount;
 	private static float lowMemoryCleanupAt = -1f;
 	private static float lastLowMemoryAt = -100f;
@@ -109,7 +112,7 @@ public static class CrackHouseMobilePatch
 		if (lowMemoryCleanupAt < 0f) return;
 		float now = Time.unscaledTime;
 		if (now < lowMemoryCleanupAt) return;
-		if (CrackHouseSceneLoader.IsBusy || CrackHouseSceneLoader.IsPreloading) return;
+		if (CrackHouseSceneLoader.IsBusy) return;
 		lowMemoryCleanupAt = -1f;
 		if (now < nextAllowedCleanup) return;
 		nextAllowedCleanup = now + 30f;
@@ -129,14 +132,6 @@ public static class CrackHouseMobilePatch
 		{
 			CrackHouseCrashGuard.Note("OnSceneLoaded (transition scene): " + scene.name);
 			return;
-		}
-		if (mode == LoadSceneMode.Additive)
-		{
-			bool preloadActivation = CrackHouseSceneLoader.IsPreloadActivation(scene.name);
-			// Additive preload: make the newly activated scene active BEFORE
-			// ResetSceneState/Apply so they target School, not the old menu.
-			try { SceneManager.SetActiveScene(scene); } catch (System.Exception) { }
-			CrackHouseCrashGuard.Note(preloadActivation ? ("Preload activated: " + scene.name) : ("Additive activated: " + scene.name));
 		}
 		try { Application.backgroundLoadingPriority = ThreadPriority.BelowNormal; } catch (System.Exception) { }
 		CrackHouseCrashGuard.Note("OnSceneLoaded begin: " + scene.name);
@@ -181,6 +176,9 @@ public static class CrackHouseMobilePatch
 		debugScanAttempts = 0;
 		debugSceneHandle = -999999;
 		mainMenuScript = null;
+		menuPreviewCamera = null;
+		nextMenuPreviewRender = 0f;
+		lowMemoryCleanupAt = -1f;
 		extraCameras.Clear();
 		finaleCamera = null;
 		finaleListener = null;
@@ -265,6 +263,8 @@ public static class CrackHouseMobilePatch
 		// Keep re-applying the menu unlocks for 3 seconds after the scene
 		// loads so MainMenuScript.Start() can never leave modes locked.
 		menuUnlockUntil = Time.unscaledTime + 3f;
+		menuPreviewCamera = null;
+		nextMenuPreviewRender = 0f;
 		extraCameras.Clear();
 		finaleCamera = null;
 		finaleListener = null;
@@ -375,6 +375,65 @@ public static class CrackHouseMobilePatch
 					}
 				}
 			}
+			if (activeSc.IsValid() && activeSc.isLoaded && activeSc.name == "MainMenu")
+			{
+				OptimizeMainMenu(activeSc);
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+	}
+
+	// The main menu has no NavMesh (m_NavMeshData: null) yet keeps 112 active
+	// NavMeshObstacles + a NavMeshAgent; Unity rebuilds/carves them every time
+	// menu objects move. Also throttle the second camera that renders the
+	// 500x500 character preview RenderTexture to ~15 fps.
+	private static void OptimizeMainMenu(Scene scene)
+	{
+		try
+		{
+			GameObject[] roots = scene.GetRootGameObjects();
+			int navOff = 0;
+			bool previewFound = false;
+			for (int i = 0; i < roots.Length; i++)
+			{
+				GameObject root = roots[i];
+				if (root == null) continue;
+				NavMeshObstacle[] obstacles = root.GetComponentsInChildren<NavMeshObstacle>(true);
+				for (int j = 0; j < obstacles.Length; j++)
+				{
+					NavMeshObstacle ob = obstacles[j];
+					if (ob != null && ob.enabled)
+					{
+						ob.enabled = false;
+						navOff++;
+					}
+				}
+				NavMeshAgent[] agents = root.GetComponentsInChildren<NavMeshAgent>(true);
+				for (int j = 0; j < agents.Length; j++)
+				{
+					NavMeshAgent ag = agents[j];
+					if (ag != null && ag.enabled)
+					{
+						ag.enabled = false;
+						navOff++;
+					}
+				}
+				Camera[] cams = root.GetComponentsInChildren<Camera>(true);
+				for (int j = 0; j < cams.Length; j++)
+				{
+					Camera cam = cams[j];
+					if (cam != null && cam.targetTexture != null && cam.name == "Camera")
+					{
+						menuPreviewCamera = cam;
+						if (cam.enabled) cam.enabled = false;
+						nextMenuPreviewRender = 0f;
+						previewFound = true;
+					}
+				}
+			}
+			CrackHouseCrashGuard.Note("MainMenu optimized: navOff=" + navOff + " preview=" + previewFound);
 		}
 		catch (System.Exception)
 		{
@@ -571,6 +630,11 @@ public static class CrackHouseMobilePatch
 			if (QualitySettings.antiAliasing != 0) QualitySettings.antiAliasing = 0;
 		}
 		GuardFinaleCamera();
+		if (menuPreviewCamera != null && Time.unscaledTime >= nextMenuPreviewRender)
+		{
+			nextMenuPreviewRender = Time.unscaledTime + 1f / 15f;
+			try { menuPreviewCamera.Render(); } catch (System.Exception) { }
+		}
 		if (Time.unscaledTime >= nextCameraGuard)
 		{
 			nextCameraGuard = Time.unscaledTime + 1f;
@@ -604,7 +668,7 @@ public static class CrackHouseMobilePatch
 		}
 		if (Time.unscaledTime <= menuUnlockUntil && Time.unscaledTime >= nextMenuPoll)
 		{
-			nextMenuPoll = Time.unscaledTime + 0.15f;
+			nextMenuPoll = Time.unscaledTime + 0.3f;
 			UnlockMenuModes();
 		}
 		HandleWarning();

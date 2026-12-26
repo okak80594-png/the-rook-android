@@ -604,6 +604,62 @@ public VariableDeclaration GetDeclaration(string variable)
 else:
     log('WARNING Bolt VariableDeclarations.cs missing')
 
+# Bolt Flow.GetValue(input, type): a missing Saved/Flow variable yields null
+# and ConversionUtility.Convert throws InvalidConversionException, aborting the
+# whole graph (MainMenu customization graph with fresh saves missing 'Bald').
+# Return the type default for null values instead.
+flow_path = os.path.join(SCRIPTS, 'Bolt.Flow.Runtime', 'Bolt', 'Flow.cs')
+flow = read_text(flow_path)
+if flow:
+    flow_old = '''\t\tpublic object GetValue(ValueInput input, Type type)
+\t\t{
+\t\t\treturn ConversionUtility.Convert(GetValue(input), type);
+\t\t}'''
+    flow_new = '''\t\tpublic object GetValue(ValueInput input, Type type)
+\t\t{
+\t\t\tobject raw = GetValue(input);
+\t\t\tif (raw == null)
+\t\t\t{
+\t\t\t\tif (type == null || type == typeof(void))
+\t\t\t\t{
+\t\t\t\t\treturn null;
+\t\t\t\t}
+\t\t\t\treturn type.IsValueType ? Activator.CreateInstance(type) : null;
+\t\t\t}
+\t\t\treturn ConversionUtility.Convert(raw, type);
+\t\t}'''
+    if flow_old in flow:
+        write_text(flow_path, flow.replace(flow_old, flow_new, 1))
+        log('patched Bolt Flow.GetValue (null-safe defaults)')
+    else:
+        log('WARNING Bolt Flow.GetValue pattern missing')
+else:
+    log('WARNING Bolt Flow.cs missing')
+
+# Audio: 430/446 clips were DecompressOnLoad (full PCM decoded into RAM at
+# scene load). CompressedInMemory keeps Vorbis compressed in RAM and decodes
+# on play: same audio quality, much less RAM and faster School/MainMenu load.
+audio_re = re.compile(r'(?m)^(  defaultSettings:\r?\n    loadType: )0(\r?)$')
+audio_files = 0
+audio_zero = 0
+audio_patched = 0
+for ap in iter_files(ASSETS, {'.meta'}):
+    at = read_text(ap)
+    if 'AudioImporter:' not in at:
+        continue
+    audio_files += 1
+    m = audio_re.search(at)
+    if not m:
+        continue
+    audio_zero += 1
+    nat, n = re.subn(r'(?m)^(  defaultSettings:\r?\n    loadType: )0(\r?)$', r'\g<1>1\g<2>', at, count=1)
+    if n:
+        write_text(ap, nat)
+        audio_patched += 1
+log('AudioImporter loadType -> CompressedInMemory: patched=%d of %d (was 0) audio metas=%d' % (audio_patched, audio_zero, audio_files))
+if audio_patched == 0:
+    log('WARNING AudioImporter loadType patch matched nothing')
+
 # Unity Localization: missing settings/database/entries used to NRE in
 # HandleLocaleChange/RefreshString and spam the main menu every frame.
 loc_path = os.path.join(SCRIPTS, 'Unity.Localization', 'UnityEngine', 'Localization', 'LocalizedString.cs')
@@ -937,10 +993,11 @@ log('Screen.SetResolution calls left in Assembly-CSharp: %d' % left_setres)
 fps_path = os.path.join(asm_cs, 'FPSupdate.cs')
 fps = read_text(fps_path)
 if fps and 'Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");' in fps:
-    fps2 = fps.replace('Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");',
-                       'Application.targetFrameRate = 70;\n\t\tQualitySettings.vSyncCount = 0;')
+    # Per-frame native frame-rate writes are pointless now: Poll/ApplyFrameRate
+    # already enforce 70 fps + vsync 0.
+    fps2 = fps.replace('Application.targetFrameRate = PlayerPrefs.GetInt("MaxFps");\n', '')
     write_text(fps_path, fps2)
-    log('patched FPSupdate (forced 70 fps, vsync off)')
+    log('patched FPSupdate (per-frame frame-rate writes removed)')
 else:
     log('WARNING FPSupdate patch matched nothing')
 
@@ -1020,11 +1077,25 @@ if mms:
     ish_new = '\t\tishaanMode.SetActive(value: true);\n'
     ish_cnt = mms2.count(ish_old)
     mms2 = mms2.replace(ish_old, ish_new)
+    # Update() wrote PlayerPrefs.SetFloat("FOV", FOVSlider.value) every frame.
+    # Only write when the slider value actually changes.
+    fov_old = '\t\tPlayerPrefs.SetFloat("FOV", FOVSlider.value);'
+    fov_new = ('\t\tif (FOVSlider != null && !Mathf.Approximately(lastSavedFov, FOVSlider.value))\n'
+               '\t\t{\n'
+               '\t\t\tlastSavedFov = FOVSlider.value;\n'
+               '\t\t\tPlayerPrefs.SetFloat("FOV", lastSavedFov);\n'
+               '\t\t}')
+    fov_cnt = mms2.count(fov_old)
+    if fov_cnt == 1:
+        mms2 = mms2.replace(fov_old, fov_new, 1)
+        fov_field = '\tpublic Slider FOVSlider;\n'
+        if fov_field in mms2 and 'lastSavedFov' not in mms2.split('private void Update()')[0]:
+            mms2 = mms2.replace(fov_field, fov_field + '\n\tprivate float lastSavedFov = -1f;\n', 1)
     if mms2 != mms:
         write_text(mms_path, mms2)
-    log('patched MainMenuScript menu locks: removed=%d ishaanAlways=%d' % (lock_cnt, ish_cnt))
-    if lock_cnt != 1 or ish_cnt != 1:
-        log('WARNING MainMenuScript menu lock pattern mismatch: lock=%d ishaan=%d' % (lock_cnt, ish_cnt))
+    log('patched MainMenuScript menu locks: removed=%d ishaanAlways=%d fovGuard=%d' % (lock_cnt, ish_cnt, fov_cnt))
+    if lock_cnt != 1 or ish_cnt != 1 or fov_cnt != 1:
+        log('WARNING MainMenuScript pattern mismatch: lock=%d ishaan=%d fov=%d' % (lock_cnt, ish_cnt, fov_cnt))
 else:
     log('WARNING MainMenuScript.cs missing')
 
@@ -1704,17 +1775,17 @@ if os.path.isfile(fb_prefab):
         write_text(fb_prefab, fp2)
         log('patched SimpleFileBrowserCanvas prefab (cleared missing UISkin ref)')
 
-# ------------------------------------------------ School static batching
-def patch_school_static_batching():
-    scene_path = os.path.join(ASSETS, 'Scenes', 'School.unity')
+# ------------------------------------------------ School/MainMenu static batching
+def patch_scene_static_batching(scene_name):
+    scene_path = os.path.join(ASSETS, 'Scenes', scene_name + '.unity')
     s = read_text(scene_path)
     if not s:
-        log('WARNING School.unity missing for static batching')
+        log('WARNING %s.unity missing for static batching' % scene_name)
         return
     hdr_re = re.compile(r'^--- !u!(\d+) &(-?\d+)\r?\n', re.M)
     hdrs = [(m.start(), m.group(1), m.group(2)) for m in hdr_re.finditer(s)]
     if not hdrs:
-        log('WARNING School.unity unparsable for static batching')
+        log('WARNING %s.unity unparsable for static batching' % scene_name)
         return
     bounds = [h[0] for h in hdrs] + [len(s)]
     block_off = {}
@@ -1822,9 +1893,10 @@ def patch_school_static_batching():
     parts.append(s[pos:])
     if count:
         write_text(scene_path, ''.join(parts))
-    log('School static batching: marked %d of %d active Enviorment mesh renderers' % (count, len(renderer_gos)))
+    log('%s static batching: marked %d of %d active Enviorment mesh renderers' % (scene_name, count, len(renderer_gos)))
 
-patch_school_static_batching()
+patch_scene_static_batching('School')
+patch_scene_static_batching('MainMenu')
 
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_crackhouse')
