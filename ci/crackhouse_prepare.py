@@ -1957,17 +1957,17 @@ patch_asm('DTPlaytimeScript.cs', [
 ], 'DTPlaytimeScript.cs')
 
 
-def patch_scene_scale(scene_rel, go_ids, label):
+def patch_scene_scale(scene_rel, go_ids, label, tag='build24'):
     sp = os.path.join(ASSETS, scene_rel)
     s = read_text(sp)
     if not s:
-        log('WARNING build24 scene %s: missing %s' % (label, scene_rel))
+        log('WARNING %s scene %s: missing %s' % (tag, label, scene_rel))
         return
     changes = 0
     for go in go_ids:
         m = re.search(r'(?ms)^--- !u!1 &' + str(go) + r'\r?\n(.*?)(?=^--- !u!|\Z)', s)
         if not m:
-            log('WARNING build24 scene %s: GO %s missing' % (label, go))
+            log('WARNING %s scene %s: GO %s missing' % (tag, label, go))
             continue
         for comp in re.findall(r'component: \{fileID: (-?\d+)\}', m.group(1)):
             dm = re.search(r'(?ms)^--- !u!(?:4|224) &' + str(comp) + r'\r?\n(.*?)(?=^--- !u!|\Z)', s)
@@ -1980,10 +1980,43 @@ def patch_scene_scale(scene_rel, go_ids, label):
                 changes += 1
     if changes:
         write_text(sp, s)
-    log('build24 scene %s: fixed zero scales=%d' % (label, changes))
+    log('%s scene %s: fixed zero scales=%d' % (tag, label, changes))
 
 patch_scene_scale('Scenes/School.unity', ['7202'], 'HardModeScore')
 patch_scene_scale('Scenes/School.unity', ['5062'], 'Lap2 cutscene')
+
+# ------------------------------------------------ build 25 fixes: Hard exits /4 + lap portals, JumpRope UI, Van Man catch
+def patch_asm25(rel, reps, tag):
+    p = os.path.join(asm_cs, rel)
+    src = read_text(p)
+    if not src:
+        log('WARNING build25 %s: missing %s' % (tag, rel))
+        return
+    orig = src
+    for old, new, label in reps:
+        if old not in src:
+            log('WARNING build25 %s: pattern missing (%s)' % (tag, label))
+            continue
+        src = src.replace(old, new, 1)
+        log('build25 patched %s: %s' % (rel, label))
+    if src != orig:
+        write_text(p, src)
+
+patch_asm25('GameControllerScript.cs', [
+    ('\t\tPlayerStats ps = CrackHouseFastFind.PlayerStats();\n\t\tif (mode != "hard" || ps == null || ps.data == null || !ps.data.beatHardMode) return false;\n', '\t\tif (mode != "hard") return false;\n', 'lap portals without beatHardMode'),
+    ('notebookCount.text = exitsReached + "/3";', 'notebookCount.text = exitsReached + "/4";', 'exits HUD /4 restored'),
+], 'GameControllerScript.cs')
+
+patch_asm25('PlaytimeScript.cs', [
+    ('\t\t\tGameControllerScript.current.chipfloke.VanManCatch();\n', '\t\t\tif (kidnapTime <= 12f && GameControllerScript.current.chipfloke != null)\n\t\t\t{\n\t\t\t\tGameControllerScript.current.chipfloke.VanManCatch();\n\t\t\t}\n', 'delay Principal rescue'),
+], 'PlaytimeScript.cs')
+
+patch_asm25('PrincipalScript.cs', [
+    ('\tpublic void VanManCatch()\n\t{\n\t\taim = GameControllerScript.current.vanman.transform.position - base.transform.position;\n\t\tif ((Physics.Raycast(base.transform.position, aim, out hit, float.PositiveInfinity, 769) & (hit.transform.name == "Playtime")) && !inOffice && !angry && !chaseVanman)\n\t\t{\n\t\t\tGameControllerScript.current.vanman.GetCaught();\n\t\t\tchaseVanman = true;\n\t\t\taudioQueue.ClearAudioQueue();\n\t\t\taudioDevice.Stop();\n\t\t}\n\t}\n', '\tpublic void VanManCatch()\n\t{\n\t\tif (inOffice || angry || chaseVanman) return;\n\t\tif (PlayerPrefs.GetFloat("fuck_you_inparticular") == 1f) return;\n\t\tPlaytimeScript target = GameControllerScript.current.vanman;\n\t\tif (target == null || !target.isKidnapped) return;\n\t\tVector3 toVan = target.transform.position - base.transform.position;\n\t\tfloat dist = toVan.magnitude;\n\t\tif (dist > 35f) return;\n\t\tif (dist < 0.01f) dist = 0.01f;\n\t\taim = toVan;\n\t\tif (Physics.Raycast(base.transform.position, toVan / dist, out hit, dist + 2f, 769, QueryTriggerInteraction.Collide) && hit.transform != null && hit.transform.name == "Playtime")\n\t\t{\n\t\t\ttarget.GetCaught();\n\t\t\tchaseVanman = true;\n\t\t\taudioQueue.ClearAudioQueue();\n\t\t\taudioDevice.Stop();\n\t\t}\n\t}\n', 'rescue distance/time/modifier guard'),
+], 'PrincipalScript.cs')
+
+patch_scene_scale('Scenes/School.unity', ['517'], 'JumpRopeUI', 'build25')
+patch_scene_scale('Scenes/School.unity', ['7639'], 'DTJumpRopeUI', 'build25')
 
 
 # ------------------------------------------------ overlay

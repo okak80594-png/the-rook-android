@@ -23,6 +23,7 @@ public class JumpRopeScript : MonoBehaviour
 	{
 		GameControllerScript gc = GameControllerScript.current;
 		if (gc == null) return;
+		if (transform.localScale.sqrMagnitude < 0.01f) transform.localScale = Vector3.one;
 		bool hard = gc.mode == "hard";
 		if (rope != null) rope.SetBool("Hard Mode", hard);
 		targetJumps = hard ? 10 : UnityEngine.Random.Range(5, 10);
@@ -39,7 +40,7 @@ public class JumpRopeScript : MonoBehaviour
 		}
 		if (jumpCount != null)
 		{
-			jumpCount.text = 0 + "/" + targetJumps + "\nDont fail,\nor its kidnapping time for you!";
+			jumpCount.text = 0 + "/" + targetJumps + "\nDont fail,\nor its kidnapping time for you!\nTap LOOK BEHIND to jump!";
 		}
 	}
 
@@ -109,7 +110,7 @@ public class JumpRopeScript : MonoBehaviour
 		jumps++;
 		if (jumpCount != null)
 		{
-			jumpCount.text = jumps + "/" + targetJumps + "\nDont fail,\nor its kidnapping time for you!";
+			jumpCount.text = jumps + "/" + targetJumps + "\nDont fail,\nor its kidnapping time for you!\nTap LOOK BEHIND to jump!";
 		}
 		jumpDelay = 0.1f;
 		if (jumps >= targetJumps)
