@@ -781,6 +781,21 @@ public static class CrackHouseMobilePatch
 			return false;
 		}
 		Transform root = controller.slots.transform;
+		// Make the five HUD item icons substantially bigger while keeping the
+		// row anchored at the same spot on screen.
+		const float HUDScale = 1.32f;
+		float oldScale = root.localScale.x;
+		if (Mathf.Abs(oldScale - HUDScale) > 0.001f)
+		{
+			RectTransform rootRt = root as RectTransform;
+			if (rootRt != null)
+			{
+				float localCenterY = rootRt.rect.yMin + rootRt.rect.height * 0.5f + 28.5f;
+				Vector2 rootPos = rootRt.anchoredPosition;
+				rootRt.anchoredPosition = new Vector2(rootPos.x, rootPos.y + (oldScale - HUDScale) * localCenterY);
+			}
+			root.localScale = new Vector3(HUDScale, HUDScale, 1f);
+		}
 		Transform panel = root.Find("ItemSlots");
 		if (panel != null)
 		{

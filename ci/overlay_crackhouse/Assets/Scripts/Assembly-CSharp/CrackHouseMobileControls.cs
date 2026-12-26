@@ -13,13 +13,14 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 {
 	private const float LookGain = 1.8f;
 
-	// CF2 canvas is 800 reference units wide (match-width); shrunk controls.
-	private const float UseSize = 76f;
-	private const float ActionSize = 70f;
-	private const float PauseSize = 42f;
+	// CF2 canvas is 800x480 (Expand): keep the on-screen action icons large
+	// and readable like the joystick, without them overlapping each other.
+	private const float UseSize = 112f;
+	private const float ActionSize = 108f;
+	private const float PauseSize = 68f;
 	private const float JoystickSize = 150f;
 	private const float JoystickRegionSize = 170f;
-	private const float UiButtonScale = 0.72f;
+	private const float UiButtonScale = 0.9f;
 	private const float UiButtonGap = 0.14f;
 
 	public static bool GameplayControlsActive { get; private set; }
@@ -302,11 +303,11 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		lookBehindTb = GetButton(panelT, "Look Behind");
 		pauseTb = GetButton(panelT, "Pause");
 
-		// Shrunk right-hand action cluster (CF2 canvas is 800 units wide).
-		SetCf2Button(useTb, UseSize, -72f, 147f);
-		SetCf2Button(interactTb, ActionSize, -72f, 64f);
-		SetCf2Button(runTb, ActionSize, -160f, 64f);
-		SetCf2Button(lookBehindTb, ActionSize, -248f, 64f);
+		// Large right-hand action cluster (big touch targets + readable icons).
+		SetCf2Button(useTb, UseSize, -68f, 188f);
+		SetCf2Button(interactTb, ActionSize, -68f, 68f);
+		SetCf2Button(runTb, ActionSize, -184f, 68f);
+		SetCf2Button(lookBehindTb, ActionSize, -300f, 68f);
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 		RefreshButtonDefaults();
@@ -363,7 +364,7 @@ public sealed class CrackHouseMobileControls : MonoBehaviour
 		rt.anchorMax = new Vector2(1f, 1f);
 		rt.pivot = new Vector2(0.5f, 0.5f);
 		rt.sizeDelta = new Vector2(PauseSize, PauseSize);
-		rt.anchoredPosition = new Vector2(-88f, -46f);
+		rt.anchoredPosition = new Vector2(-72f, -50f);
 		rt.localScale = Vector3.one;
 	}
 
