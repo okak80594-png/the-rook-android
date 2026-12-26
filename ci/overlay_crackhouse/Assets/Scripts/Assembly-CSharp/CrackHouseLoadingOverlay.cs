@@ -40,17 +40,28 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 		}
 	}
 
+	// Heavy scenes are the only ones worth a full unload cycle before the
+	// next load. Tiny menus/startup scenes load directly (one LoadSceneAsync)
+	// so the startup chain and MainMenu -> School do not run transition scene,
+	// two GCs and UnloadUnusedAssets on every single scene switch.
+	private static bool NeedsDeepCleanup(string sceneName)
+	{
+		return sceneName == "School" || sceneName == "NeilHouse";
+	}
+
 	private IEnumerator RunLoad(string sceneName, int buildIndex, bool useIndex)
 	{
 		CrackHouseCrashGuard.Note("Staged load begin: " + sceneName);
 		try
 		{
 			// Let the frame that requested the load finish first.
-			yield return new WaitForEndOfFrame();
+			yield return null;
 			try { Time.timeScale = 1f; } catch (Exception) { }
 			CrackHouseMobilePatch.PrepareForSceneLoad();
+			try { Application.backgroundLoadingPriority = ThreadPriority.High; } catch (Exception) { }
 
 			Scene old = SceneManager.GetActiveScene();
+			bool deep = old.IsValid() && NeedsDeepCleanup(old.name);
 			if (old.IsValid() && old.isLoaded)
 			{
 				GameObject[] roots = old.GetRootGameObjects();
@@ -59,51 +70,54 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 					if (roots[i] != null) Destroy(roots[i]);
 				}
 			}
-			phaseLabel = "CLEANING MEMORY";
-			progress = 0.05f;
-			yield return null;
-			yield return null;
-
-			// Load the tiny empty transition scene first: a real Single-mode scene
-			// load fully unloads the previous scene and its scene-owned assets, so
-			// the next heavy scene never overlaps the old one in RAM. If the empty
-			// scene is missing (older build), the destroy + UnloadUnusedAssets path
-			// above still does its best.
-			if (Application.CanStreamedLevelBeLoaded(CrackHouseSceneLoader.TransitionSceneName))
+			if (deep)
 			{
-				AsyncOperation trans = null;
-				try { trans = SceneManager.LoadSceneAsync(CrackHouseSceneLoader.TransitionSceneName, LoadSceneMode.Single); }
-				catch (Exception) { trans = null; }
-				if (trans != null)
+				phaseLabel = "CLEANING MEMORY";
+				progress = 0.05f;
+				yield return null;
+
+				// Load the tiny empty transition scene first: a real Single-mode
+				// scene load fully unloads the previous scene and its assets.
+				if (Application.CanStreamedLevelBeLoaded(CrackHouseSceneLoader.TransitionSceneName))
 				{
-					while (!trans.isDone)
+					AsyncOperation trans = null;
+					try { trans = SceneManager.LoadSceneAsync(CrackHouseSceneLoader.TransitionSceneName, LoadSceneMode.Single); }
+					catch (Exception) { trans = null; }
+					if (trans != null)
 					{
-						progress = Mathf.Lerp(0.05f, 0.32f, Mathf.Clamp01(trans.progress / 0.9f));
+						while (!trans.isDone)
+						{
+							progress = Mathf.Lerp(0.05f, 0.28f, Mathf.Clamp01(trans.progress / 0.9f));
+							yield return null;
+						}
+					}
+				}
+				progress = 0.3f;
+				AsyncOperation unloadOp = null;
+				try { unloadOp = Resources.UnloadUnusedAssets(); } catch (Exception) { }
+				if (unloadOp != null)
+				{
+					while (!unloadOp.isDone)
+					{
+						progress = Mathf.Lerp(0.3f, 0.42f, Mathf.Clamp01(unloadOp.progress));
 						yield return null;
 					}
 				}
+				// One managed collection after the native unload frees the old
+				// scene wrappers; the second redundant GC cost ~hundreds of ms.
+				try { GC.Collect(); } catch (Exception) { }
+				progress = 0.45f;
 			}
-			progress = 0.33f;
-			try { GC.Collect(); } catch (Exception) { }
-			AsyncOperation unloadOp = null;
-			try { unloadOp = Resources.UnloadUnusedAssets(); } catch (Exception) { }
-			if (unloadOp != null)
+			else
 			{
-				while (!unloadOp.isDone)
-				{
-					progress = Mathf.Lerp(0.33f, 0.44f, Mathf.Clamp01(unloadOp.progress));
-					yield return null;
-				}
+				phaseLabel = "LOADING SCENE";
+				progress = 0.1f;
+				yield return null;
 			}
-			try { GC.Collect(); } catch (Exception) { }
-			progress = 0.45f;
-			phaseLabel = "LOADING SCENE";
-			yield return null;
 
 			AsyncOperation op = null;
 			try
 			{
-				try { Application.backgroundLoadingPriority = ThreadPriority.High; } catch (Exception) { }
 				if (useIndex) op = SceneManager.LoadSceneAsync(buildIndex, LoadSceneMode.Single);
 				else op = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
 			}
@@ -118,10 +132,11 @@ public sealed class CrackHouseLoadingOverlay : MonoBehaviour
 			}
 			if (op != null)
 			{
+				float startP = deep ? 0.45f : 0.1f;
 				while (!op.isDone)
 				{
 					float p = Mathf.Clamp01(op.progress / 0.9f);
-					progress = Mathf.Lerp(0.45f, 1f, p);
+					progress = Mathf.Lerp(startP, 1f, p);
 					yield return null;
 				}
 			}

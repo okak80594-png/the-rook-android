@@ -59,9 +59,17 @@ public static class CrackHouseFastFind
 	private static RaycastHit centerHit;
 	private static Collider centerHitCollider;
 
+	// While a staged scene load is running, scene Awake/Start calls must see the
+	// real objects immediately. A throttled miss cached during loading used to
+	// return null to PickupScript.Awake and abort its sprite setup.
+	private static bool CanSearch(float nextTime)
+	{
+		return CrackHouseSceneLoader.IsBusy || Time.unscaledTime >= nextTime;
+	}
+
 	public static PlayerStats PlayerStats()
 	{
-		if (playerStats == null && Time.unscaledTime >= nextPlayerStats)
+		if (playerStats == null && CanSearch(nextPlayerStats))
 		{
 			playerStats = Object.FindObjectOfType<PlayerStats>();
 			if (playerStats == null) nextPlayerStats = Time.unscaledTime + 0.5f;
@@ -71,7 +79,7 @@ public static class CrackHouseFastFind
 
 	public static ObjectasksScreen Objectasks()
 	{
-		if (objectasks == null && Time.unscaledTime >= nextObjectasks)
+		if (objectasks == null && CanSearch(nextObjectasks))
 		{
 			objectasks = Object.FindObjectOfType<ObjectasksScreen>();
 			if (objectasks == null) nextObjectasks = Time.unscaledTime + 0.5f;
@@ -81,7 +89,7 @@ public static class CrackHouseFastFind
 
 	public static DialogueManager Dialogue()
 	{
-		if (dialogue == null && Time.unscaledTime >= nextDialogue)
+		if (dialogue == null && CanSearch(nextDialogue))
 		{
 			dialogue = Object.FindObjectOfType<DialogueManager>();
 			if (dialogue == null) nextDialogue = Time.unscaledTime + 0.5f;
@@ -91,7 +99,7 @@ public static class CrackHouseFastFind
 
 	public static NeilScript Neil()
 	{
-		if (neil == null && Time.unscaledTime >= nextNeil)
+		if (neil == null && CanSearch(nextNeil))
 		{
 			neil = Object.FindObjectOfType<NeilScript>();
 			if (neil == null) nextNeil = Time.unscaledTime + 0.5f;
@@ -113,7 +121,7 @@ public static class CrackHouseFastFind
 
 	public static PlayerScript Player()
 	{
-		if (player == null && Time.unscaledTime >= nextPlayer)
+		if (player == null && CanSearch(nextPlayer))
 		{
 			player = Object.FindObjectOfType<PlayerScript>();
 			if (player == null) nextPlayer = Time.unscaledTime + 0.5f;
@@ -123,7 +131,7 @@ public static class CrackHouseFastFind
 
 	public static PlayerMovementScript PlayerMovement()
 	{
-		if (playerMovement == null && Time.unscaledTime >= nextPlayerMovement)
+		if (playerMovement == null && CanSearch(nextPlayerMovement))
 		{
 			playerMovement = Object.FindObjectOfType<PlayerMovementScript>();
 			if (playerMovement == null) nextPlayerMovement = Time.unscaledTime + 0.5f;
@@ -133,7 +141,7 @@ public static class CrackHouseFastFind
 
 	public static GameControllerScript CachedGameController()
 	{
-		if (gameController == null && Time.unscaledTime >= nextGameController)
+		if (gameController == null && CanSearch(nextGameController))
 		{
 			gameController = Object.FindObjectOfType<GameControllerScript>();
 			if (gameController == null) nextGameController = Time.unscaledTime + 0.5f;
@@ -143,7 +151,7 @@ public static class CrackHouseFastFind
 
 	public static InventoryScript Inventory()
 	{
-		if (inventory == null && Time.unscaledTime >= nextInventory)
+		if (inventory == null && CanSearch(nextInventory))
 		{
 			inventory = Object.FindObjectOfType<InventoryScript>();
 			if (inventory == null) nextInventory = Time.unscaledTime + 0.5f;
@@ -160,7 +168,7 @@ public static class CrackHouseFastFind
 			{
 				battleController = cur;
 			}
-			else if (Time.unscaledTime >= nextBattleController)
+			else if (CanSearch(nextBattleController))
 			{
 				battleController = Object.FindObjectOfType<BattleControllerScript>();
 				if (battleController == null) nextBattleController = Time.unscaledTime + 0.5f;
@@ -171,7 +179,7 @@ public static class CrackHouseFastFind
 
 	public static CameraScript CameraScript()
 	{
-		if (cameraScript == null && Time.unscaledTime >= nextCameraScript)
+		if (cameraScript == null && CanSearch(nextCameraScript))
 		{
 			cameraScript = Object.FindObjectOfType<CameraScript>();
 			if (cameraScript == null) nextCameraScript = Time.unscaledTime + 0.5f;
@@ -181,7 +189,7 @@ public static class CrackHouseFastFind
 
 	public static UnlockedPlayerScript UnlockedPlayer()
 	{
-		if (unlockedPlayer == null && Time.unscaledTime >= nextUnlockedPlayer)
+		if (unlockedPlayer == null && CanSearch(nextUnlockedPlayer))
 		{
 			unlockedPlayer = Object.FindObjectOfType<UnlockedPlayerScript>();
 			if (unlockedPlayer == null) nextUnlockedPlayer = Time.unscaledTime + 0.5f;
@@ -265,7 +273,7 @@ public static class CrackHouseFastFind
 			hit = default(RaycastHit);
 			return false;
 		}
-		if (centerHitValid && (!centerHasHit || centerHitCollider != null))
+		if (centerHitValid && (!centerHasHit || (centerHitCollider != null && centerHitCollider.enabled && centerHitCollider.gameObject.activeInHierarchy)))
 		{
 			hit = centerHit;
 			return centerHasHit;

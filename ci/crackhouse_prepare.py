@@ -450,11 +450,11 @@ def patch_script_exact(path, pairs, tag):
 # Faster splash -> warning -> save file flow on mobile.
 patch_script_exact(
     os.path.join(asm_cs, 'StartScreen.cs'),
-    [('yield return new WaitForSeconds(4.5f);', 'yield return new WaitForSeconds(0.35f);')],
+    [('yield return new WaitForSeconds(4.5f);', 'yield return new WaitForSeconds(0.15f);')],
     'StartScreen (short splash wait)')
 patch_script_exact(
     os.path.join(asm_cs, 'SaveFileScreen.cs'),
-    [('yield return new WaitForSeconds(1.5f);', 'yield return new WaitForSeconds(0.1f);')],
+    [('yield return new WaitForSeconds(1.5f);', 'yield return new WaitForSeconds(0.05f);')],
     'SaveFileScreen (short load wait)')
 
 warn_path = os.path.join(asm_cs, 'WarningScreenScript.cs')
@@ -474,7 +474,7 @@ public class WarningScreenScript : MonoBehaviour
         {
             return;
         }
-        if (elapsed >= 0.6f || Input.anyKeyDown)
+        if (elapsed >= 0.25f || Input.anyKeyDown)
         {
             loading = true;
             SceneManager.LoadScene("SaveFileSelection");
@@ -1566,6 +1566,30 @@ ps = read_text(ps_path)
 nps = re.sub(r'(?m)^  defaultCursor: .*$', '  defaultCursor: {fileID: 0}', ps)
 nps = re.sub(r'(?m)^  m_SplashScreenDrawMode: .*$', '  m_SplashScreenDrawMode: 1', nps)
 nps = re.sub(r'(?m)^  runInBackground: \d+', '  runInBackground: 1', nps)
+# Native fullscreen on wide phones: the export caps the window at aspect 2.1,
+# which letterboxes 20:9/21:9 devices into a smaller screen area. Raise only
+# the allowed aspect (2.4 covers all phone screens); no CanvasScaler/camera/FOV
+# changes and no stretching/scaling of the game or UI.
+for key, val in (
+    ('defaultIsNativeResolution', '1'),
+    ('fullscreenMode', '1'),
+    ('androidStartInFullscreen', '1'),
+    ('androidRenderOutsideSafeArea', '1'),
+    ('androidSupportedAspectRatio', '1'),
+    ('androidMaxAspectRatio', '2.4'),
+    ('resizableWindow', '0'),
+    ('allowFullscreenSwitch', '1'),
+):
+    pat = r'(?m)^(  ' + re.escape(key) + r': )\S+$'
+    if re.search(pat, nps):
+        nps = re.sub(pat, r'\g<1>' + val, nps, count=1)
+    else:
+        log('WARNING ProjectSettings key missing: ' + key)
+# Our own splash logo(s) max 1s instead of 3s (Unity Personal splash stays).
+nps = re.sub(
+    r'(?ms)^(  m_SplashScreenLogos:\n)(.*?)(?=^  \S)',
+    lambda m: m.group(1) + re.sub(r'(?m)^(    duration: )[\d.]+$', r'\g<1>1', m.group(2)),
+    nps, count=1)
 batch_old = '  m_BuildTargetBatching: []'
 batch_new = ('  m_BuildTargetBatching:\n'
              '  - m_BuildTarget: Android\n'
@@ -1579,7 +1603,12 @@ elif '  - m_BuildTarget: Android\n    m_StaticBatching: 1' in nps:
     batch_patched = True
 if nps != ps:
     write_text(ps_path, nps)
-    log('patched ProjectSettings (cursor + splash draw mode + runInBackground + Android static batching=%s)' % batch_patched)
+    aspect_vals = []
+    for key in ('defaultIsNativeResolution', 'fullscreenMode', 'androidStartInFullscreen',
+                'androidRenderOutsideSafeArea', 'androidMaxAspectRatio', 'm_SplashScreenLogos'):
+        m = re.search(r'(?m)^  ' + key + r':.*$', nps)
+        aspect_vals.append(m.group(0).strip() if m else key + '=?')
+    log('patched ProjectSettings (cursor + splash + runInBackground + Android batching=%s + native fullscreen: %s)' % (batch_patched, '; '.join(aspect_vals)))
 else:
     log('WARNING ProjectSettings post-patch matched nothing (batching=%s)' % batch_patched)
 

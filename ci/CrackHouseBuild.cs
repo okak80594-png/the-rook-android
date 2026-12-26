@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Android;
 using UnityEditor.Build.Reporting;
@@ -44,8 +45,31 @@ public class CrackHouseManifestPostprocessor : IPostGenerateGradleAndroidProject
                     xml = xml.Insert(idx, perms);
                 }
             }
+            // Wide phone screens (20:9 / 21:9): raise the Android max aspect
+            // ratio cap from Unity's default 2.1 to 2.4 so the app fills the
+            // native screen instead of being letterboxed in a smaller window.
+            if (xml.Contains("android:maxAspectRatio="))
+            {
+                xml = Regex.Replace(xml, "android:maxAspectRatio=\"[^\"]*\"", "android:maxAspectRatio=\"2.4\"");
+            }
+            else
+            {
+                int appIdx = xml.IndexOf("<application");
+                if (appIdx >= 0)
+                {
+                    int close = xml.IndexOf('>', appIdx);
+                    if (close > appIdx)
+                    {
+                        int at = close;
+                        int slash = close - 1;
+                        while (slash > appIdx && char.IsWhiteSpace(xml[slash])) slash--;
+                        if (xml[slash] == '/') at = slash;
+                        xml = xml.Insert(at, "\n        android:maxAspectRatio=\"2.4\"");
+                    }
+                }
+            }
             File.WriteAllText(manifest, xml);
-            Debug.Log("[CrackHouseBuild] media permissions added to " + manifest);
+            Debug.Log("[CrackHouseBuild] media permissions + maxAspectRatio=2.4 written to " + manifest);
         }
         catch (Exception e)
         {
@@ -113,13 +137,15 @@ public static class CrackHouseBuild
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "1.6";
-            PlayerSettings.Android.bundleVersionCode = 20;
+            PlayerSettings.Android.bundleVersionCode = 21;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.crackhouse");
             PlayerSettings.companyName = "OE77 Studios";
             PlayerSettings.productName = "Raldi's CrackHouse Modded";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
+            PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+            PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.allowUnsafeCode = true;
             Debug.Log("[CrackHouseBuild] backend=" + PlayerSettings.GetScriptingBackend(BuildTargetGroup.Android) +
                       " archs=" + PlayerSettings.Android.targetArchitectures +
