@@ -192,6 +192,7 @@ public static class CrackHouseMobilePatch
 		CrackHouseFastFind.Reset();
 		CrackHouseMobileInput.ClearAll();
 		CrackHouseMobileControls.ResetForSceneLoad();
+		CrackHouseFullscreenFitter.ResetForSceneLoad();
 		warningSceneHandle = -999999;
 		warningTap = false;
 		timerHolder = null;
@@ -304,6 +305,7 @@ public static class CrackHouseMobilePatch
 		go.AddComponent<CrackHouseMobileControls>();
 		go.AddComponent<CrackHouseKeyboardFix>();
 		go.AddComponent<CrackHouseLoadingOverlay>();
+		go.AddComponent<CrackHouseFullscreenFitter>();
 	}
 
 	private static void Apply()
@@ -312,6 +314,7 @@ public static class CrackHouseMobilePatch
 		DisableLegacyMobileControls();
 		OptimizeScene();
 		Poll();
+		CrackHouseFullscreenFitter.FitNow();
 	}
 
 	private static void OptimizeScene()

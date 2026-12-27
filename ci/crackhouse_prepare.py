@@ -2028,6 +2028,15 @@ try:
 except Exception as exc:
     log('WARNING build26 crashed:', repr(exc))
 
+# ------------------------------------------------ build 27 fixes
+try:
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import crackhouse_build27
+    crackhouse_build27.patch(PROJ, log)
+except Exception as exc:
+    log('WARNING build27 crashed:', repr(exc))
+
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_crackhouse')
 ov_count = 0

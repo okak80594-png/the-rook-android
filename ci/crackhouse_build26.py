@@ -721,7 +721,7 @@ def patch(proj, log):
 \t{
 \t\tGameControllerScript gc = GameControllerScript.current;
 \t\tif (gc == null || gc.player == null || gc.player.playerCameras == null || index < 0 || index >= gc.player.playerCameras.Length) return null;
-\t\tTransform t = gc.player.playerCameras[index];
+\t\tGameObject t = gc.player.playerCameras[index];
 \t\tif (t == null) return null;
 \t\tif (index == 0)
 \t\t{
