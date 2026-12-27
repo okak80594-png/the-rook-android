@@ -324,7 +324,8 @@ public sealed class EtasMobileControls : MonoBehaviour
 		rt.anchorMax = new Vector2(1f, 1f);
 		rt.pivot = new Vector2(0.5f, 0.5f);
 		rt.sizeDelta = new Vector2(PauseSize, PauseSize);
-		rt.anchoredPosition = new Vector2(-88f, -46f);
+		// Keep the pause button left of the top-right 3-slot item HUD.
+		rt.anchoredPosition = new Vector2(-200f, -46f);
 		rt.localScale = Vector3.one;
 	}
 
