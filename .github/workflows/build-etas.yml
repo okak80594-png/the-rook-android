@@ -72,7 +72,8 @@ jobs:
         run: |
           mkdir -p diag
           if [ -d ExportedProject ]; then
-            (cd ExportedProject && find Assets -maxdepth 3 -type d | sort > ../diag/dirs.txt && tar czf ../diag/prepared.tgz Assets/Resources Assets/Scenes Assets/Material Assets/Shader Assets/Font Assets/MonoBehaviour 2>/dev/null || true)
+            (cd ExportedProject && find Assets -maxdepth 3 -type d | sort > ../diag/dirs.txt || true)
+            (cd ExportedProject && for d in Assets/Resources Assets/Scene Assets/Scenes Assets/Material Assets/Texture2D Assets/MonoBehaviour Assets/Font; do [ -e "$d" ] && tar rzf ../diag/prepared.tgz "$d" 2>/dev/null; done || true)
           fi
           ls -la diag
 

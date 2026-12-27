@@ -429,7 +429,7 @@ shader_kept = []
 TMP_ESSENTIAL_PREFIX = os.path.abspath(TMP_ESSENTIAL_DIR) + os.sep
 for p in iter_files(ASSETS, {'.shader'}):
     ap = os.path.abspath(p)
-    if ap.startswith(os.path.abspath(TMP_DIR) + os.sep) or ap.startswith(TMP_ESSENTIAL_PREFIX):
+    if ap.startswith(TMP_ESSENTIAL_PREFIX):
         continue
     f = os.path.basename(p)
     mp = p + '.meta'
