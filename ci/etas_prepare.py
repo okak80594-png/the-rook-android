@@ -697,6 +697,55 @@ if ps2:
 else:
     log('WARNING PlayerScript.cs missing')
 
+# ------------------------------------------ PlayerScript: 360-degree analog movement + sensitivity
+ps_path3 = os.path.join(asm_cs, 'PlayerScript.cs')
+ps3 = read_text(ps_path3)
+if ps3:
+    # Always enable analog (proportional) movement.
+    ps3n, n_analog = re.subn(r'PlayerPrefs\.GetInt\("AnalogMove"\)\s*==\s*1', 'true', ps3, count=1)
+    if n_analog:
+        ps3 = ps3n
+        log('patched PlayerScript sensitivityActive -> always analog')
+    else:
+        log('WARNING PlayerScript AnalogMove marker missing')
+    move_re = re.compile(
+        r'Vector3 val = Vector3\.zero;\s*Vector3 val2 = Vector3\.zero;.*?'
+        r'if \(Singleton<InputManager>\.Instance\.GetActionKey\(InputAction\.MoveRight\)\)\s*\{[^}]*\}',
+        re.S)
+    move_new = '''Vector3 val = this.transform.forward * EtasMobileInput.Move.y;
+\t\tVector3 val2 = this.transform.right * EtasMobileInput.Move.x;
+\t\tif (Mathf.Abs(EtasMobileInput.Move.y) < 0.01f)
+\t\t{
+\t\t\tif (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveForward))
+\t\t\t{
+\t\t\t\tval = this.transform.forward;
+\t\t\t}
+\t\t\telse if (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveBackward))
+\t\t\t{
+\t\t\t\tval = -this.transform.forward;
+\t\t\t}
+\t\t}
+\t\tif (Mathf.Abs(EtasMobileInput.Move.x) < 0.01f)
+\t\t{
+\t\t\tif (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveRight))
+\t\t\t{
+\t\t\t\tval2 = this.transform.right;
+\t\t\t}
+\t\t\telse if (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveLeft))
+\t\t\t{
+\t\t\t\tval2 = -this.transform.right;
+\t\t\t}
+\t\t}'''
+    ps3n, n_move = move_re.subn(move_new, ps3, count=1)
+    if n_move:
+        ps3 = ps3n
+        log('patched PlayerScript movement -> 360-degree analog joystick')
+    else:
+        log('WARNING PlayerScript movement block marker missing')
+    write_text(ps_path3, ps3)
+else:
+    log('WARNING PlayerScript.cs missing (analog patch)')
+
 # ------------------------------------------ MathGameScript: no forced soft keyboard
 mgs_path = os.path.join(asm_cs, 'MathGameScript.cs')
 mgs = read_text(mgs_path)
