@@ -12,6 +12,16 @@ public static class EtasBuild
 {
     public static void PerformBuild()
     {
+        RunBuild(false);
+    }
+
+    public static void PerformBuildArm64()
+    {
+        RunBuild(true);
+    }
+
+    private static void RunBuild(bool arm64)
+    {
         try
         {
             string[] scenes = EditorBuildSettings.scenes
@@ -47,9 +57,18 @@ public static class EtasBuild
             EditorUserBuildSettings.androidBuildSystem = AndroidBuildSystem.Gradle;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
 
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
-            PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
+            if (arm64)
+            {
+                PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+                PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Minimal);
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            }
+            else
+            {
+                PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
+                PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
+            }
             PlayerSettings.Android.optimizedFramePacing = false;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
@@ -72,7 +91,7 @@ public static class EtasBuild
             var projectRoot = Directory.GetParent(Application.dataPath).FullName;
             var outDir = Path.Combine(projectRoot, "build", "Android");
             Directory.CreateDirectory(outDir);
-            var apk = Path.Combine(outDir, "ETAS.apk");
+            var apk = Path.Combine(outDir, arm64 ? "ETAS-arm64.apk" : "ETAS.apk");
             if (File.Exists(apk)) File.Delete(apk);
             Debug.Log("[EtasBuild] output: " + apk);
 
