@@ -137,6 +137,15 @@ for n in NEEDED_PKGS:
     dst = os.path.join(OG, name)
     rm_path(dst)
     shutil.copytree(src, dst)
+    # Embedded package Tests folders reference NUnit/TestRunner which are not
+    # available in the player build and make Unity fail compilation.
+    for root, dirs, files in os.walk(dst, topdown=True):
+        for d in list(dirs):
+            if d == 'Tests' or d == 'Test' or d.lower().endswith('tests'):
+                tp = os.path.join(root, d)
+                rm_path(tp)
+                rm_path(tp + '.meta')
+                dirs.remove(d)
     pkg_meta[name] = {'dir': dst, 'version': ver}
 log('embedded packages:', ', '.join('%s@%s' % (n, pkg_meta[n]['version']) for n in sorted(pkg_meta)))
 if 'com.unity.textmeshpro' not in pkg_meta or 'com.unity.ugui' not in pkg_meta:
