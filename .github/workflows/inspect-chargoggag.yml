@@ -1,0 +1,62 @@
+name: Inspect Chargoggag
+on:
+  push:
+    branches: [chargoggag-build]
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download chargoggag --repo "$GITHUB_REPOSITORY" --pattern chargoggag_game.zip --dir dl --clobber
+          ls -l dl
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+      - name: Extract with AssetRipper
+        run: |
+          rm -rf /tmp/exp
+          python3 ci/extract_assets.py dl/chargoggag_game.zip /tmp/exp --work /tmp/ar
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          mv "$ROOT" ExportedProject
+          mkdir -p /tmp/probe
+          cd ExportedProject
+          echo "=== DIRS ==="; find Assets -maxdepth 3 -type d | sort | tee /tmp/probe/dirs.txt
+          echo "=== SCENES ==="; find Assets -name '*.unity' | sort | tee /tmp/probe/scenes.txt
+          echo "=== SCRIPTS ==="; find Assets/Scripts -type f 2>/dev/null | sort | tee /tmp/probe/scripts.txt
+          echo "=== ASSETS ROOT ==="; ls -la Assets | tee /tmp/probe/assets_root.txt
+          echo "=== PROJECT SETTINGS ==="; cat ProjectSettings/ProjectVersion.txt | tee /tmp/probe/version.txt
+          echo "=== EDITOR SCENES ==="; cat ProjectSettings/EditorBuildSettings.asset | tee /tmp/probe/editor_scenes.txt
+          echo "=== TMP FILES ==="; find Assets -iname '*textmesh*' -o -iname '*TMP*' -o -iname '*.ttf' -o -iname '*.otf' | sort | tee /tmp/probe/tmpfiles.txt
+          du -sh Assets | tee /tmp/probe/du.txt
+          tar czf /tmp/probe/scripts.tgz Assets/Scripts 2>/dev/null || true
+          find Assets -name '*.unity' -print0 | tar czf /tmp/probe/scenes.tgz --null -T - 2>/dev/null || true
+          tar czf /tmp/probe/projsettings.tgz ProjectSettings 2>/dev/null || true
+          find Assets -name '*.prefab' | sort > /tmp/probe/prefabs.txt
+          find Assets -type f | sort > /tmp/probe/allfiles.txt
+      - name: Upload probe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: charg-probe
+          path: /tmp/probe
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Upload snapshot on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: charg-fail-logs
+          path: /tmp/exp/ExportedProject/assetripper.log
+          if-no-files-found: ignore
+          retention-days: 3
