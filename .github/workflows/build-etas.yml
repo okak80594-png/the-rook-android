@@ -42,8 +42,12 @@ jobs:
         run: |
           rm -rf /tmp/exp
           python3 ci/extract_assets.py dl/etas_game.zip /tmp/exp --work /tmp/ar
-          test -d /tmp/exp/ExportedProject/Assets
-          mv /tmp/exp/ExportedProject ExportedProject
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export root: $ROOT"
+          mv "$ROOT" ExportedProject
+          test -d ExportedProject/Assets
           ls ExportedProject
           du -sh ExportedProject
           df -h / | tail -1
