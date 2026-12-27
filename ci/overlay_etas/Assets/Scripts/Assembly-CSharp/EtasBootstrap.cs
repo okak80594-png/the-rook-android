@@ -6,6 +6,8 @@ public static class EtasBootstrap
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 	private static void Init()
 	{
+		QualitySettings.vSyncCount = 0;
+		Application.targetFrameRate = 90;
 		if (Object.FindObjectOfType<EtasMobileControls>() != null)
 		{
 			return;

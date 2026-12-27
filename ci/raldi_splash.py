@@ -407,8 +407,8 @@ LOGO_LINE = re.compile(r'^  - logo: \{fileID: (-?\d+), guid: ([0-9a-f]{32}), typ
 DURATION_LINE = re.compile(r'^    duration: ([-\d.]+)$')
 
 
-def patch_project_settings(path, sprite_guid):
-    """Keep the existing splash logos and append the port credit."""
+def patch_project_settings(path, sprite_guid, replace=False):
+    """Add the port credit; when replace is true drop all other splash logos."""
     text = read_text(path)
     lines = text.split('\n')
     start = None
@@ -446,7 +446,7 @@ def patch_project_settings(path, sprite_guid):
         if cur:
             entries.append(cur)
 
-    rest = [e for e in entries if e['guid'] != sprite_guid]
+    rest = [] if replace else [e for e in entries if e['guid'] != sprite_guid]
     ours = {'fileID': '21300000', 'guid': sprite_guid, 'type': '2',
             'duration': str(LOGO_DURATION)}
 
@@ -465,8 +465,8 @@ def patch_project_settings(path, sprite_guid):
     return True
 
 
-def patch(proj):
-    """Patch an exported Raldi project in place. Returns a small summary dict."""
+def patch(proj, replace=False):
+    """Patch an exported project in place. Returns a small summary dict."""
     proj = os.path.abspath(proj)
     if not os.path.isdir(proj):
         raise RuntimeError('project not found: ' + proj)
@@ -494,12 +494,12 @@ def patch(proj):
                % SPRITE_GUID)
 
     ps = os.path.join(proj, 'ProjectSettings', 'ProjectSettings.asset')
-    settings_ok = patch_project_settings(ps, SPRITE_GUID) if os.path.isfile(ps) else False
+    settings_ok = patch_project_settings(ps, SPRITE_GUID, replace=replace) if os.path.isfile(ps) else False
 
     log('splash credit -> %dx%d @%dppu (Port By Larik22880)' % (LOGO_W, LOGO_H, PPU))
     log('texture:', os.path.relpath(texture, proj))
     log('sprite: ', os.path.relpath(sprite, proj), 'guid', SPRITE_GUID)
-    log('ProjectSettings splash list patched:', settings_ok)
+    log('ProjectSettings splash list patched:', settings_ok, '(replace=%s)' % replace)
     return {'texture': texture, 'sprite': sprite, 'settings': settings_ok}
 
 

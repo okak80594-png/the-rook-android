@@ -643,6 +643,24 @@ for p in iter_files(asm_cs, {'.cs'}):
     for m in re.finditer(r'(?<![A-Za-z0-9_.])(?:UnityEngine\.)?Input\.(GetKey|GetKeyDown|GetKeyUp|GetAxis|GetAxisRaw|GetButton|GetButtonDown|GetButtonUp|GetMouseButton|GetMouseButtonDown|GetMouseButtonUp|anyKeyDown|mousePosition)\b', s):
         log('WARNING remaining Input.%s in %s' % (m.group(1), os.path.basename(p)))
 
+# ------------------------------------------ force 90 FPS everywhere
+fps_files = 0
+fps_edits = 0
+for p in iter_files(asm_cs, {'.cs'}):
+    s = read_text(p)
+    if not s or ('targetFrameRate' not in s and 'vSyncCount' not in s):
+        continue
+    ns, n1 = re.subn(r'(?m)^([ \t]*)Application\.targetFrameRate\s*=\s*[^;]+;',
+                     r'\1Application.targetFrameRate = 90;', s)
+    ns, n2 = re.subn(r'(?m)^([ \t]*)QualitySettings\.vSyncCount\s*=\s*[^;]+;',
+                     r'\1QualitySettings.vSyncCount = 0;', ns)
+    if n1 or n2:
+        write_text(p, ns)
+        fps_files += 1
+        fps_edits += n1 + n2
+        log('force 90 FPS in %s (%d edits)' % (os.path.basename(p), n1 + n2))
+log('force 90 FPS: %d edits in %d files' % (fps_edits, fps_files))
+
 # ------------------------------------------ GameControllerScript: slot tap API + controls gate
 gcs_path = os.path.join(asm_cs, 'GameControllerScript.cs')
 gcs = read_text(gcs_path)
@@ -709,33 +727,41 @@ if ps3:
     else:
         log('WARNING PlayerScript AnalogMove marker missing')
     move_re = re.compile(
-        r'Vector3 val = Vector3\.zero;\s*Vector3 val2 = Vector3\.zero;.*?'
+        r'Vector3\s+(\w+)\s*=\s*Vector3\.zero;\s*'
+        r'Vector3\s+(\w+)\s*=\s*Vector3\.zero;\s*'
+        r'if \(Singleton<InputManager>\.Instance\.GetActionKey\(InputAction\.MoveForward\)\)\s*\{[^}]*\}\s*'
+        r'if \(Singleton<InputManager>\.Instance\.GetActionKey\(InputAction\.MoveBackward\)\)\s*\{[^}]*\}\s*'
+        r'if \(Singleton<InputManager>\.Instance\.GetActionKey\(InputAction\.MoveLeft\)\)\s*\{[^}]*\}\s*'
         r'if \(Singleton<InputManager>\.Instance\.GetActionKey\(InputAction\.MoveRight\)\)\s*\{[^}]*\}',
         re.S)
-    move_new = '''Vector3 val = this.transform.forward * EtasMobileInput.Move.y;
-\t\tVector3 val2 = this.transform.right * EtasMobileInput.Move.x;
+
+    def _move_rep(m):
+        v, v2 = m.group(1), m.group(2)
+        return f'''Vector3 {v} = base.transform.forward * EtasMobileInput.Move.y;
+\t\tVector3 {v2} = base.transform.right * EtasMobileInput.Move.x;
 \t\tif (Mathf.Abs(EtasMobileInput.Move.y) < 0.01f)
-\t\t{
+\t\t{{
 \t\t\tif (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveForward))
-\t\t\t{
-\t\t\t\tval = this.transform.forward;
-\t\t\t}
+\t\t\t{{
+\t\t\t\t{v} = base.transform.forward;
+\t\t\t}}
 \t\t\telse if (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveBackward))
-\t\t\t{
-\t\t\t\tval = -this.transform.forward;
-\t\t\t}
-\t\t}
+\t\t\t{{
+\t\t\t\t{v} = -base.transform.forward;
+\t\t\t}}
+\t\t}}
 \t\tif (Mathf.Abs(EtasMobileInput.Move.x) < 0.01f)
-\t\t{
+\t\t{{
 \t\t\tif (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveRight))
-\t\t\t{
-\t\t\t\tval2 = this.transform.right;
-\t\t\t}
+\t\t\t{{
+\t\t\t\t{v2} = base.transform.right;
+\t\t\t}}
 \t\t\telse if (Singleton<InputManager>.Instance.GetActionKey(InputAction.MoveLeft))
-\t\t\t{
-\t\t\t\tval2 = -this.transform.right;
-\t\t\t}
-\t\t}'''
+\t\t\t{{
+\t\t\t\t{v2} = -base.transform.right;
+\t\t\t}}
+\t\t}}'''
+    move_new = _move_rep
     ps3n, n_move = move_re.subn(move_new, ps3, count=1)
     if n_move:
         ps3 = ps3n
@@ -758,6 +784,16 @@ if mgs:
         log('WARNING MathGameScript ActivateInputField marker missing')
 else:
     log('WARNING MathGameScript.cs missing')
+
+# ------------------------------------------------ Android port splash credit
+# Replace the original splash logos (MM2/Decompile) with the port credit.
+try:
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import raldi_splash
+    raldi_splash.patch(PROJ, replace=True)
+except Exception as exc:  # a broken splash must not kill the whole build
+    log('WARNING splash credit not patched:', repr(exc))
 
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')

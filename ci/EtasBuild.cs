@@ -88,6 +88,8 @@ public static class EtasBuild
                       " stripping=" + PlayerSettings.GetManagedStrippingLevel(BuildTargetGroup.Android) +
                       " version=" + PlayerSettings.bundleVersion + " code=" + PlayerSettings.Android.bundleVersionCode);
 
+            OptimizeProject();
+
             var projectRoot = Directory.GetParent(Application.dataPath).FullName;
             var outDir = Path.Combine(projectRoot, "build", "Android");
             Directory.CreateDirectory(outDir);
@@ -120,6 +122,130 @@ public static class EtasBuild
             Debug.LogException(e);
             EditorApplication.Exit(2);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // UsefullPack optimization: drop PostProcessing components and turn
+    // shadows off on every Light in all prefabs and scenes (UsefullPack's
+    // RemovePostProcessing.cs + RemoveLights.cs ShadowsOff mode).
+    // ------------------------------------------------------------------
+    private const string PostProcessingNamespace = "UnityEngine.Rendering.PostProcessing";
+
+    private static void OptimizeProject()
+    {
+        int ppRemoved = 0, lightsOff = 0, prefabsChanged = 0, scenesChanged = 0;
+
+        string[] prefabGuids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" });
+        Debug.Log("[EtasOpt] prefabs found: " + prefabGuids.Length);
+        foreach (string guid in prefabGuids)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(path) || !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                continue;
+            GameObject root = null;
+            try
+            {
+                root = PrefabUtility.LoadPrefabContents(path);
+                int r = StripPostProcessing(new[] { root });
+                int l = DisableLightShadows(new[] { root });
+                if (r > 0 || l > 0)
+                {
+                    prefabsChanged++;
+                    ppRemoved += r;
+                    lightsOff += l;
+                    PrefabUtility.SaveAsPrefabAsset(root, path);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[EtasOpt] skipped prefab " + path + ": " + e.Message);
+            }
+            finally
+            {
+                if (root != null) PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        string[] sceneGuids = AssetDatabase.FindAssets("t:Scene", new[] { "Assets" });
+        Debug.Log("[EtasOpt] scenes found: " + sceneGuids.Length);
+        foreach (string guid in sceneGuids)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(path) || !path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                continue;
+            try
+            {
+                UnityEngine.SceneManagement.Scene scene =
+                    EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+                int r = StripPostProcessing(scene.GetRootGameObjects());
+                int l = DisableLightShadows(scene.GetRootGameObjects());
+                if (r > 0 || l > 0)
+                {
+                    scenesChanged++;
+                    ppRemoved += r;
+                    lightsOff += l;
+                    EditorSceneManager.MarkSceneDirty(scene);
+                    EditorSceneManager.SaveScene(scene);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[EtasOpt] skipped scene " + path + ": " + e.Message);
+            }
+        }
+
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        Debug.Log("[EtasOpt] post-processing removed=" + ppRemoved +
+                  " lights shadows-off=" + lightsOff +
+                  " prefabs changed=" + prefabsChanged +
+                  " scenes changed=" + scenesChanged);
+    }
+
+    private static int StripPostProcessing(GameObject[] roots)
+    {
+        var targets = new List<Component>();
+        foreach (var root in roots)
+        {
+            if (root == null) continue;
+            foreach (var c in root.GetComponentsInChildren<Component>(true))
+            {
+                if (c == null) continue; // missing script
+                var t = c.GetType();
+                if (t.Namespace == PostProcessingNamespace) targets.Add(c);
+            }
+        }
+        int count = 0;
+        foreach (var c in targets.OrderBy(x => x.GetType().Name == "PostProcessLayer" ? 1 : 0).ToList())
+        {
+            if (c == null) continue;
+            // Comes from a prefab asset; the prefab pass handles it.
+            if (PrefabUtility.IsPartOfPrefabInstance(c) &&
+                PrefabUtility.GetCorrespondingObjectFromSource(c) != null)
+            {
+                continue;
+            }
+            UnityEngine.Object.DestroyImmediate(c, true);
+            count++;
+        }
+        return count;
+    }
+
+    private static int DisableLightShadows(GameObject[] roots)
+    {
+        int count = 0;
+        foreach (var root in roots)
+        {
+            if (root == null) continue;
+            foreach (var l in root.GetComponentsInChildren<Light>(true))
+            {
+                if (l == null || l.shadows == LightShadows.None) continue;
+                l.shadows = LightShadows.None;
+                EditorUtility.SetDirty(l);
+                count++;
+            }
+        }
+        return count;
     }
 
     private static int SceneRank(string path)

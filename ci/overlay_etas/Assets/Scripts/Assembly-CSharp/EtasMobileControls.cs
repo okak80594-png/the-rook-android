@@ -423,6 +423,14 @@ public sealed class EtasMobileControls : MonoBehaviour
 
 	private void Update()
 	{
+		if (Application.targetFrameRate != 90)
+		{
+			Application.targetFrameRate = 90;
+		}
+		if (QualitySettings.vSyncCount != 0)
+		{
+			QualitySettings.vSyncCount = 0;
+		}
 		int tc = Input.touchCount;
 		for (int i = 0; i < tc; i++)
 		{
