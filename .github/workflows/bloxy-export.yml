@@ -1,0 +1,151 @@
+name: Export BloxyB Lapping School project
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [bloxy-build]
+    paths:
+      - .github/workflows/bloxy-export.yml
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip unar
+
+      - name: Download game and AssetRipper
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/ar /tmp/game
+          gh release download bloxy --repo "$GITHUB_REPOSITORY" --pattern bloxy_game.rar --dir /tmp/dl --clobber
+          ls -lh /tmp/dl
+          unar -q -o /tmp/game /tmp/dl/bloxy_game.rar
+          find /tmp/game -maxdepth 4 \( -name 'GameAssembly.dll' -o -name 'UnityPlayer.dll' -o -name 'globalgamemanagers' -o -name '*.exe' \) -printf '%s %p\n' | head -20
+          DIST=$(mktemp -d)
+          curl -L --retry 3 -m 300 -o "$DIST/ar.tar.xz" https://github.com/AssetRipper/AssetRipper/releases/download/2.0.0/AssetRipper_linux_x64.tar.xz
+          tar -xJf "$DIST/ar.tar.xz" -C /tmp/ar
+          chmod +x /tmp/ar/AssetRipper.GUI.Free
+          /tmp/ar/AssetRipper.GUI.Free --version || true
+
+      - name: Run AssetRipper IL2CPP export
+        run: |
+          cd /tmp/ar
+          ./AssetRipper.GUI.Free --headless --port 8125 --log-path /tmp/ar/ar.log > /tmp/ar/srv.out 2>&1 &
+          echo $! > /tmp/ar/ar.pid
+          UP=0
+          for i in $(seq 1 90); do
+            if curl -s --max-time 2 -o /dev/null http://127.0.0.1:8125/; then UP=1; break; fi
+            if ! kill -0 $(cat /tmp/ar/ar.pid) 2>/dev/null; then echo "AssetRipper died early"; break; fi
+            sleep 1
+          done
+          echo "server_up=$UP"
+          if [ "$UP" != "1" ]; then echo '--- srv.out ---'; cat /tmp/ar/srv.out || true; echo '--- ar.log ---'; cat /tmp/ar/ar.log || true; exit 1; fi
+          cat > /tmp/settings.txt <<'EOF'
+          DefaultVersion=0.0.0a0&TargetVersion=0.0.0a0&PreferOriginalTextureExtension=true&BundledAssetsExportMode=DirectExport&ScriptContentLevel=Level3&AudioExportFormat=Default&ImageExportFormat=Png&LightmapTextureExportFormat=Yaml&SpriteExportMode=Yaml&ShaderExportMode=Dummy&TextExportMode=Parse&ScriptLanguageVersion=AutoSafe&ScriptExportMode=Decompiled&IgnoreStreamingAssets=false&StreamingAssetsMode=Extract&ExportUnreadableAssets=true
+          EOF
+          curl -s -o /dev/null -w "settings:%{http_code}\n" --max-time 30 -X POST -H "Content-Type: application/x-www-form-urlencoded" --data @/tmp/settings.txt http://127.0.0.1:8125/Settings/Update || true
+          GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
+          echo "GAME_DIR=$GAME_DIR"
+          test -f "$GAME_DIR/GameAssembly.dll"
+          curl -s -o /tmp/load.out -w "LOAD:%{http_code} time:%{time_total}\n" --max-time 4200 -X POST --data-urlencode "path=$GAME_DIR" http://127.0.0.1:8125/LoadFolder || true
+          cat /tmp/load.out | tail -c 1000 || true
+          echo
+          tail -40 /tmp/ar/ar.log || true
+          mkdir -p /tmp/export
+          curl -s -o /tmp/export.out -w "EXPORT:%{http_code} time:%{time_total}\n" --max-time 4800 -X POST --data-urlencode "path=/tmp/export" http://127.0.0.1:8125/Export/UnityProject || true
+          cat /tmp/export.out | tail -c 1000 || true
+          echo
+          tail -60 /tmp/ar/ar.log || true
+          kill $(cat /tmp/ar/ar.pid) 2>/dev/null || true
+          ls -la /tmp/export /tmp/export/ExportedProject || true
+          du -sh /tmp/export/ExportedProject || true
+          test -d /tmp/export/ExportedProject/Assets
+
+      - name: Inspect export
+        if: always()
+        run: |
+          P=/tmp/export/ExportedProject
+          if [ -d "$P" ]; then
+            find "$P" -maxdepth 2 -type d | head -80
+            echo '=== Scripts dirs ==='
+            ls "$P/Assets/Scripts" 2>/dev/null | head -60 || true
+            echo '=== Assembly-CSharp files count ==='
+            find "$P/Assets/Scripts/Assembly-CSharp" -name '*.cs' 2>/dev/null | wc -l || true
+            find "$P/Assets/Scripts/Assembly-CSharp" -name '*.cs' 2>/dev/null | head -40 || true
+            echo '=== shaders ==='
+            find "$P/Assets" -name '*.shader' 2>/dev/null | wc -l || true
+            echo '=== plugins ==='
+            find "$P/Assets/Plugins" -maxdepth 3 -type f 2>/dev/null | head -40 || true
+            echo '=== project settings/version ==='
+            cat "$P/ProjectSettings/ProjectVersion.txt" 2>/dev/null || true
+            ls -la "$P/Assets" | head -40
+          fi
+          echo '=== ar.log tail ==='
+          tail -80 /tmp/ar/ar.log 2>/dev/null || true
+
+      - name: Pack exported project and text subset
+        if: always()
+        run: |
+          P=/tmp/export/ExportedProject
+          if [ ! -d "$P/Assets" ]; then echo "no export to pack"; exit 0; fi
+          cd /tmp/export
+          7z a -mx=1 -mmt=4 /tmp/bloxy_export.7z ExportedProject > /tmp/7z.log || true
+          ls -lh /tmp/bloxy_export.7z || true
+          python3 - <<'PY'
+          import os, zipfile
+          src='/tmp/export/ExportedProject'
+          out='/tmp/bloxy_export_text.zip'
+          keep_ext={'.cs','.unity','.prefab','.asset','.mat','.meta','.controller','.anim','.shader','.cginc','.hlsl','.json','.txt','.xml','.yaml','.yml','.inputactions','.overrideController','.mask','.physicMaterial','.physicsMaterial2D','.fontsettings','.guiskin','.flare','.renderTexture','.lighting','.mixer','.playable','.preset','.signal','.spriteatlas','.ttf','.otf','.compute','.raytrace'}
+          skip_dirs={'Texture2D','AudioClip','VideoClip','Texture'}
+          count=0; total=0
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for root,dirs,files in os.walk(src):
+                  rel=os.path.relpath(root,src)
+                  parts=rel.split(os.sep)
+                  for f in files:
+                      p=os.path.join(root,f)
+                      try: sz=os.path.getsize(p)
+                      except OSError: continue
+                      ext=os.path.splitext(f)[1].lower()
+                      if any(part in skip_dirs for part in parts):
+                          include = (ext=='.meta')
+                      else:
+                          include = ext in keep_ext or ext=='' or f.endswith('.cs.meta') or f.endswith('.shader.meta')
+                      if not include: continue
+                      if sz > 25*1024*1024: continue
+                      z.write(p, os.path.relpath(p,src)); count+=1; total+=sz
+          print('text zip files',count,'raw MB',round(total/1048576,1))
+          PY
+          ls -lh /tmp/bloxy_export_text.zip || true
+
+      - name: Upload export to release and artifacts
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f /tmp/bloxy_export_text.zip ]; then
+            gh release upload bloxy /tmp/bloxy_export_text.zip --repo "$GITHUB_REPOSITORY" --clobber || true
+          fi
+          if [ -f /tmp/bloxy_export.7z ]; then
+            gh release upload bloxy /tmp/bloxy_export.7z --repo "$GITHUB_REPOSITORY" --clobber || true
+          fi
+          ls -lh /tmp/bloxy_export* 2>/dev/null || true
+
+      - name: Upload text artifact and export artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bloxy-export-text
+          path: |
+            /tmp/bloxy_export_text.zip
+            /tmp/ar/ar.log
+          if-no-files-found: warn
+          retention-days: 7
