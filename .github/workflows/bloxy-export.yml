@@ -29,9 +29,8 @@ jobs:
           ls -lh /tmp/dl
           7z x -y /tmp/dl/bloxy_game.rar -o/tmp/game > /tmp/unrar.log && tail -3 /tmp/unrar.log
           find /tmp/game -maxdepth 4 \( -name 'GameAssembly.dll' -o -name 'UnityPlayer.dll' -o -name 'globalgamemanagers' -o -name '*.exe' \) -printf '%s %p\n' | head -20
-          DIST=$(mktemp -d)
-          curl -L --retry 3 -m 300 -o "$DIST/ar.tar.xz" https://github.com/AssetRipper/AssetRipper/releases/download/2.0.0/AssetRipper_linux_x64.tar.xz
-          tar -xJf "$DIST/ar.tar.xz" -C /tmp/ar
+          gh release download project --repo "$GITHUB_REPOSITORY" --pattern daldi_assetripper.tar.xz --dir /tmp/dl --clobber
+          tar -xJf /tmp/dl/daldi_assetripper.tar.xz -C /tmp/ar
           chmod +x /tmp/ar/AssetRipper.GUI.Free
           /tmp/ar/AssetRipper.GUI.Free --version || true
 
