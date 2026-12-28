@@ -52,12 +52,12 @@ jobs:
           ls -lh ci/midi
 
       - name: Pull Unity image
-        run: docker pull unityci/editor:ubuntu-2020.3.48f1-android-3
+        run: docker pull unityci/editor:ubuntu-2020.3.49f1-android-3
 
       - name: Fetch Unity packages
         run: |
           mkdir -p pkgcache
-          docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2020.3.48f1-android-3 \
+          docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2020.3.49f1-android-3 \
             bash -c 'for p in com.unity.ugui; do src="/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p"; if [ ! -d "$src" ]; then src=$(find /opt/unity/Editor/Data -type d -path "*/$p" | head -1); fi; if [ -n "$src" ] && [ -d "$src" ]; then cp -a "$src" /out/; else echo "MISSING $p"; fi; done'
           for p in pkgcache/com.unity.*; do echo "== $p"; grep -m1 '"version"' "$p/package.json" || ls "$p" | head -5; done
           python3 ci/colon5_fetch_pkgs.py pkgcache
@@ -96,7 +96,7 @@ jobs:
             -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
             -v "$GITHUB_WORKSPACE":/project \
             -w /project \
-            unityci/editor:ubuntu-2020.3.48f1-android-3 \
+            unityci/editor:ubuntu-2020.3.49f1-android-3 \
             bash /project/ci/inner-build.sh
 
       - name: Upload APK
