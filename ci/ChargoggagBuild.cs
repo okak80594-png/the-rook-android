@@ -66,8 +66,10 @@ public static class ChargoggagBuild
             else
             {
                 // Universal APK: 32-bit ARMv7 + 64-bit ARM64 together.
-                PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
-                PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
+                // Mono on Unity 2022.3 Android only produces ARMv7, so use IL2CPP
+                // for a true fat APK containing both ABIs.
+                PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+                PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Minimal);
                 PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
             }
             PlayerSettings.Android.optimizedFramePacing = false;
