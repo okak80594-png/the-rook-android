@@ -13,7 +13,7 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: 330
     steps:
       - name: Install tools
         run: |
@@ -52,7 +52,7 @@ jobs:
             -w /ar arm64v8/ubuntu:22.04 \
             /ar/AssetRipper.GUI.Free --headless --port 8125 --log-path /ar/ar.log
           UP=0
-          for i in $(seq 1 240); do
+          for i in $(seq 1 900); do
             if curl -s --max-time 3 -o /dev/null http://127.0.0.1:8125/; then UP=1; break; fi
             if ! docker inspect -f '{{.State.Running}}' ar 2>/dev/null | grep -q true; then echo "AssetRipper container exited early"; break; fi
             sleep 1
