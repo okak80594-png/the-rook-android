@@ -65,9 +65,10 @@ public static class ChargoggagBuild
             }
             else
             {
+                // Universal APK: 32-bit ARMv7 + 64-bit ARM64 together.
                 PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
                 PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
-                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
             }
             PlayerSettings.Android.optimizedFramePacing = false;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
