@@ -3,13 +3,14 @@ set -uo pipefail
 PROJECT=/project/ExportedProject
 BUILD_METHOD="${BUILD_METHOD:-Colon5Build.PerformBuild}"
 LC=/opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client
+ULF=/root/.local/share/unity3d/Unity/Unity_lic.ulf
 
 if ! command -v xvfb-run >/dev/null 2>&1; then
   echo "=== INSTALL XVFB"
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth || true
 fi
 
-ACTIVATE_OK=0
+LC_OK=0
 if [ -x "$LC" ]; then
   if "$LC" --help 2>&1 | grep -q -- '--include-personal'; then
     FLAGS="--activate-all --include-personal"
@@ -20,34 +21,38 @@ if [ -x "$LC" ]; then
   for i in 1 2 3; do
     ACT=$(mktemp)
     "$LC" $FLAGS --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" 2>&1 | tee "$ACT"
-    if grep -qE 'Activation processed successfully|Serial number assigned to|ASSIGN_SEAT|License activated successfully|Personal license' "$ACT"; then
-      ACTIVATE_OK=1
+    if grep -qE 'Activation processed successfully|Serial number assigned to|ASSIGN_SEAT' "$ACT" \
+       && ! grep -qE 'No seat available|No license activation found|No valid license|Activation failed' "$ACT"; then
+      LC_OK=1
       break
     fi
-    echo "=== LC activation attempt $i retry"
-    sleep 15
+    echo "=== LC activation attempt $i failed/not usable"
+    sleep 10
   done
 else
   echo "=== Licensing Client not present"
 fi
 
-if [ "$ACTIVATE_OK" != 1 ]; then
+BUILD_CREDS=()
+if [ "$LC_OK" != 1 ]; then
   echo "=== LEGACY ACTIVATION (unity-editor -username/-password)"
   for i in 1 2 3; do
     ACT=$(mktemp)
     xvfb-run -a -s "-screen 0 1280x1024x24" unity-editor -nographics -quit -batchmode -logFile "$ACT" \
       -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD"
     ARC=$?
-    echo "=== legacy activation exit $ARC"
-    tail -60 "$ACT" || true
-    if [ "$ARC" -eq 0 ] || grep -qE 'Successfully activated|License activated|License is valid|NEXT LICENSE|LICENSE SYSTEM|Entitlement' "$ACT"; then
-      ACTIVATE_OK=1
+    echo "=== legacy activation attempt $i exit $ARC"
+    tail -80 "$ACT" || true
+    ls -la /root/.local/share/unity3d/Unity/ 2>/dev/null || true
+    if [ -s "$ULF" ] || grep -qE 'Successfully activated|License activated|License is valid|Next license update check' "$ACT"; then
+      LC_OK=1
       break
     fi
     sleep 15
   done
 fi
-echo "=== ACTIVATION STATUS: $ACTIVATE_OK"
+BUILD_CREDS=(-username "$UNITY_EMAIL" -password "$UNITY_PASSWORD")
+echo "=== LICENSE READY: $LC_OK ulf=$([ -s "$ULF" ] && echo yes || echo no)"
 
 echo "=== BUILD ($BUILD_METHOD)"
 # COLON FIVE exported project references an invalid default cursor texture; use Unity default.
@@ -58,6 +63,7 @@ RC=1
 for attempt in 1 2 3 4 5; do
   BLOG=$(mktemp)
   xvfb-run -a -s "-screen 0 1280x1024x24" unity-editor -nographics -quit -batchmode -accept-apiupdate -logFile /dev/stdout \
+    "${BUILD_CREDS[@]}" \
     -projectPath "$PROJECT" -buildTarget Android -executeMethod "$BUILD_METHOD" 2>&1 | tee "$BLOG"
   RC=${PIPESTATUS[0]}
   echo "=== BUILD ATTEMPT $attempt EXIT $RC"
