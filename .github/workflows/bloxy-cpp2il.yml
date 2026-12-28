@@ -1,0 +1,134 @@
+name: Recover BloxyB C# with Cpp2IL
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [bloxy-build]
+    paths:
+      - .github/workflows/bloxy-cpp2il.yml
+
+permissions:
+  contents: write
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+
+      - name: Checkout Cpp2IL fork
+        uses: actions/checkout@v4
+        with:
+          repository: xAstroBoy/Cpp2IL
+          ref: main
+          path: fork
+
+      - name: Use nuget.org
+        run: |
+          cd fork
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Patch recovery output to game assemblies only
+        run: python3 ci/patch_cpp2il.py fork/Cpp2IL.Core/OutputFormats/AsmResolverDllOutputFormatIlRecovery.cs
+
+      - name: Build Cpp2IL for linux-x64
+        run: dotnet publish fork/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+
+      - name: Download and unpack BloxyB game
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl /tmp/game_extract
+          gh release download bloxy --repo "$GITHUB_REPOSITORY" --pattern bloxy_game.rar --dir dl --clobber
+          ls -lh dl
+          7z x -y dl/bloxy_game.rar -o/tmp/game_extract > /tmp/unrar.log && tail -3 /tmp/unrar.log
+          GD=$(dirname "$(find /tmp/game_extract -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
+          test -f "$GD/GameAssembly.dll"
+          echo "GAME_DIR=$GD" >> "$GITHUB_ENV"
+          echo "GAME_DIR=$GD"
+          ls -la "$GD" | head -20
+
+      - name: Run Cpp2IL IL recovery
+        run: |
+          BIN=$(find fork/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -name Cpp2IL -type f | head -1)
+          chmod +x "$BIN"
+          mkdir -p out
+          "$BIN" --game-path "$GAME_DIR" --output-as dll_il_recovery --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
+          ls -lh out
+          find out -name 'Assembly-CSharp*.dll' -ls
+
+      - name: Download stock export project
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/exp
+          gh release download bloxy --repo "$GITHUB_REPOSITORY" --pattern bloxy_export.7z --dir dl --clobber
+          ls -lh dl/bloxy_export.7z
+          7z x -y dl/bloxy_export.7z -o/tmp/exp > /tmp/exp7z.log
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "EXP_ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "EXP_ROOT=$ROOT"
+          ls "$ROOT" | head -20
+
+      - name: Decompile recovered Assembly-CSharp
+        run: |
+          dotnet tool install -g ilspycmd 2>&1 | tail -3
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          ilspycmd --version || true
+          DLL=$(find out -name 'Assembly-CSharp.dll' | head -1)
+          echo "DLL=$DLL"
+          test -f "$DLL"
+          mkdir -p decomp
+          ilspycmd -p -o decomp "$DLL" 2>&1 | tee ilspy.log || true
+          if [ -z "$(find decomp -name '*.cs' | head -1)" ]; then
+            rm -rf decomp && mkdir -p decomp
+            ilspycmd -o decomp "$DLL" 2>&1 | tee -a ilspy.log || true
+          fi
+          echo "decompiled cs: $(find decomp -name '*.cs' | wc -l)"
+          find decomp -name '*.cs' | head -20
+
+      - name: Merge recovered scripts over export stubs
+        run: |
+          python3 ci/bloxy_merge_recovered.py "$EXP_ROOT" decomp /tmp/bloxy_recovered_scripts.zip /tmp/bloxy_decompiled_source.zip
+
+      - name: Pack recovered DLLs
+        run: |
+          cd out
+          zip -q -r /tmp/bloxy_recovered_dlls.zip .
+          ls -lh /tmp/bloxy_recovered_scripts.zip /tmp/bloxy_recovered_dlls.zip /tmp/bloxy_decompiled_source.zip
+
+      - name: Upload release assets
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload bloxy /tmp/bloxy_recovered_scripts.zip /tmp/bloxy_recovered_dlls.zip /tmp/bloxy_decompiled_source.zip --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload logs and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bloxy-recover-logs
+          path: |
+            cpp2il.log
+            ilspy.log
+          if-no-files-found: ignore
+          retention-days: 7
