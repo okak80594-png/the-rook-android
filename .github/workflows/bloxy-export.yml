@@ -18,7 +18,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full unzip unar
+          sudo apt-get install -y -qq p7zip-full unzip
 
       - name: Download game and AssetRipper
         env:
@@ -27,7 +27,7 @@ jobs:
           mkdir -p /tmp/dl /tmp/ar /tmp/game
           gh release download bloxy --repo "$GITHUB_REPOSITORY" --pattern bloxy_game.rar --dir /tmp/dl --clobber
           ls -lh /tmp/dl
-          unar -q -o /tmp/game /tmp/dl/bloxy_game.rar
+          7z x -y /tmp/dl/bloxy_game.rar -o/tmp/game > /tmp/unrar.log && tail -3 /tmp/unrar.log
           find /tmp/game -maxdepth 4 \( -name 'GameAssembly.dll' -o -name 'UnityPlayer.dll' -o -name 'globalgamemanagers' -o -name '*.exe' \) -printf '%s %p\n' | head -20
           DIST=$(mktemp -d)
           curl -L --retry 3 -m 300 -o "$DIST/ar.tar.xz" https://github.com/AssetRipper/AssetRipper/releases/download/2.0.0/AssetRipper_linux_x64.tar.xz
