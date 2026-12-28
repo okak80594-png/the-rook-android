@@ -43,7 +43,14 @@ jobs:
         run: |
           rm -rf /tmp/export && mkdir -p /tmp/export
           docker rm -f ar >/dev/null 2>&1 || true
-          docker run --rm --name ar --platform linux/arm64             -p 127.0.0.1:8125:8125             -e LD_LIBRARY_PATH=/ar             -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1             -v /tmp/game:/game:ro -v /tmp/export:/export -v /tmp/ar:/ar             -w /ar arm64v8/ubuntu:22.04             /ar/AssetRipper.GUI.Free --headless --port 8125 --log-path /ar/ar.log > /tmp/ar/srv.out 2>&1 &
+          docker pull --platform linux/arm64 arm64v8/ubuntu:22.04
+          docker run -d --name ar --platform linux/arm64 \
+            -p 127.0.0.1:8125:8125 \
+            -e LD_LIBRARY_PATH=/ar \
+            -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
+            -v /tmp/game:/game:ro -v /tmp/export:/export -v /tmp/ar:/ar \
+            -w /ar arm64v8/ubuntu:22.04 \
+            /ar/AssetRipper.GUI.Free --headless --port 8125 --log-path /ar/ar.log
           UP=0
           for i in $(seq 1 240); do
             if curl -s --max-time 3 -o /dev/null http://127.0.0.1:8125/; then UP=1; break; fi
@@ -51,7 +58,7 @@ jobs:
             sleep 1
           done
           echo "server_up=$UP"
-          if [ "$UP" != "1" ]; then echo '--- srv.out ---'; cat /tmp/ar/srv.out || true; echo '--- ar.log ---'; cat /tmp/ar/ar.log || true; docker ps -a || true; exit 1; fi
+          if [ "$UP" != "1" ]; then docker logs ar 2>&1 | tail -50 || true; echo '--- ar.log ---'; cat /tmp/ar/ar.log 2>/dev/null | tail -40 || true; exit 1; fi
           cat > /tmp/settings.txt <<'EOF'
           DefaultVersion=0.0.0a0&TargetVersion=0.0.0a0&PreferOriginalTextureExtension=true&BundledAssetsExportMode=DirectExport&ScriptContentLevel=Level3&AudioExportFormat=Default&ImageExportFormat=Png&LightmapTextureExportFormat=Yaml&SpriteExportMode=Yaml&ShaderExportMode=Dummy&TextExportMode=Parse&ScriptLanguageVersion=AutoSafe&ScriptExportMode=Decompiled&IgnoreStreamingAssets=false&StreamingAssetsMode=Extract&ExportUnreadableAssets=true
           EOF
