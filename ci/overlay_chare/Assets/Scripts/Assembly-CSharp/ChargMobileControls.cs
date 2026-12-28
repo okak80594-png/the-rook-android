@@ -7,10 +7,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // Control Freak 2 runtime bootstrap for the Chargoggag Android port.
-// CF2-Rig prefab is used AS-IS (same layout as the regular touch prefab).
-// Touch input is bridged into Chargoggag via ChargMobileInput; the existing
-// 3-slot item HUD (itemSlot[3]) is tapped directly and a small extra touch
-// panel exposes the custom keys (dash, shield, sit, bench, free look).
+// CF2-Rig prefab is used AS-IS (same layout as the regular touch prefab):
+// joystick, look trackpad, Use, Interact, Run, Look Behind, Pause and the
+// existing 3-slot item HUD. No extra custom buttons are added.
 [DefaultExecutionOrder(-10000)]
 public sealed class ChargMobileControls : MonoBehaviour
 {
@@ -304,7 +303,6 @@ public sealed class ChargMobileControls : MonoBehaviour
 		SetCf2PauseButton(pauseTb);
 		if (panel != null) panel.InvalidateHierarchy();
 		RefreshButtonDefaults();
-		BuildExtraUi();
 		lastCanvasW = -1f;
 		lastCanvasH = -1f;
 	}
