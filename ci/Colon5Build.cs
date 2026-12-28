@@ -23,10 +23,11 @@ public static class Colon5Build
     {
         try
         {
-            var scenes = SceneOrder.Where(File.Exists).ToArray();
+            var projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            var scenes = SceneOrder.Where(p => File.Exists(Path.Combine(projectRoot, p))).ToArray();
             if (scenes.Length == 0)
             {
-                throw new Exception("[Colon5Build] no scenes found at expected paths");
+                throw new Exception("[Colon5Build] no scenes found at expected paths under " + projectRoot);
             }
             Debug.Log("[Colon5Build] scenes (" + scenes.Length + "): " + string.Join(", ", scenes));
             EditorBuildSettings.scenes = scenes.Select(p => new EditorBuildSettingsScene(p, true)).ToArray();
@@ -63,7 +64,6 @@ public static class Colon5Build
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            var projectRoot = Directory.GetParent(Application.dataPath).FullName;
             var outDir = Path.Combine(projectRoot, "build", "Android");
             Directory.CreateDirectory(outDir);
             var apk = Path.Combine(outDir, "Colon5.apk");
