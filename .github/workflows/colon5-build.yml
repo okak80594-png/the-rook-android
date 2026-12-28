@@ -51,8 +51,10 @@ jobs:
           gh release download colon5 --repo "$GITHUB_REPOSITORY" --pattern '*.ogg' --dir ci/midi --clobber
           ls -lh ci/midi
 
-      - name: Pull Unity image
-        run: docker pull unityci/editor:ubuntu-2020.3.49f1-android-3
+      - name: Pull Unity images
+        run: |
+          docker pull unityci/editor:ubuntu-2020.3.49f1-android-3
+          docker pull unityci/editor:ubuntu-2022.3.62f3-android-3
 
       - name: Fetch Unity packages
         run: |
@@ -86,7 +88,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 2
 
-      - name: Activate license, build, return license
+      - name: Activate Personal license (2022.3 licensing client)
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          rm -rf licenses && mkdir -p licenses/share licenses/config licenses/cache
+          docker run --rm \
+            -e UNITY_EMAIL -e UNITY_PASSWORD \
+            -v "$PWD/licenses/share":/root/.local/share/unity3d \
+            -v "$PWD/licenses/config":/root/.config/unity3d \
+            -v "$PWD/licenses/cache":/root/.cache/unity3d \
+            unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash -c 'LC=/opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client; for i in 1 2 3; do OUT=$("$LC" --activate-all --include-personal --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" 2>&1); echo "$OUT"; if echo "$OUT" | grep -qE "ASSIGN_SEAT|Successfully updated UnityEntitlementLicense.xml"; then exit 0; fi; sleep 10; done; exit 1'
+          find licenses -type f -ls
+
+      - name: Build with 2020.3 editor (license from 2022.3 client), return license
+        id: build
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
@@ -95,9 +113,26 @@ jobs:
           timeout 175m docker run --rm --shm-size=2g \
             -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
             -v "$GITHUB_WORKSPACE":/project \
+            -v "$GITHUB_WORKSPACE/licenses/share":/root/.local/share/unity3d \
+            -v "$GITHUB_WORKSPACE/licenses/config":/root/.config/unity3d \
+            -v "$GITHUB_WORKSPACE/licenses/cache":/root/.cache/unity3d \
             -w /project \
             unityci/editor:ubuntu-2020.3.49f1-android-3 \
             bash /project/ci/inner-build.sh
+
+      - name: Return license
+        if: always()
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          docker run --rm \
+            -e UNITY_EMAIL -e UNITY_PASSWORD \
+            -v "$PWD/licenses/share":/root/.local/share/unity3d \
+            -v "$PWD/licenses/config":/root/.config/unity3d \
+            -v "$PWD/licenses/cache":/root/.cache/unity3d \
+            unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash -c 'LC=/opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client; "$LC" --return-ulf 2>&1 || true; unity-editor -nographics -quit -batchmode -logFile /dev/stdout -returnlicense -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" 2>&1 | tail -n 30 || true'
 
       - name: Upload APK
         if: always()
