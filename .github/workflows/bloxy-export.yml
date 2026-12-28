@@ -34,36 +34,41 @@ jobs:
           chmod +x /tmp/ar/AssetRipper.GUI.Free
           /tmp/ar/AssetRipper.GUI.Free --version || true
 
+      - name: Setup QEMU for ARM64
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Run AssetRipper IL2CPP export
         run: |
-          cd /tmp/ar
-          ./AssetRipper.GUI.Free --headless --port 8125 --log-path /tmp/ar/ar.log > /tmp/ar/srv.out 2>&1 &
-          echo $! > /tmp/ar/ar.pid
+          rm -rf /tmp/export && mkdir -p /tmp/export
+          docker rm -f ar >/dev/null 2>&1 || true
+          docker run --rm --name ar --platform linux/arm64             -p 127.0.0.1:8125:8125             -e LD_LIBRARY_PATH=/ar             -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1             -v /tmp/game:/game:ro -v /tmp/export:/export -v /tmp/ar:/ar             -w /ar arm64v8/ubuntu:22.04             /ar/AssetRipper.GUI.Free --headless --port 8125 --log-path /ar/ar.log > /tmp/ar/srv.out 2>&1 &
           UP=0
-          for i in $(seq 1 90); do
-            if curl -s --max-time 2 -o /dev/null http://127.0.0.1:8125/; then UP=1; break; fi
-            if ! kill -0 $(cat /tmp/ar/ar.pid) 2>/dev/null; then echo "AssetRipper died early"; break; fi
+          for i in $(seq 1 240); do
+            if curl -s --max-time 3 -o /dev/null http://127.0.0.1:8125/; then UP=1; break; fi
+            if ! docker inspect -f '{{.State.Running}}' ar 2>/dev/null | grep -q true; then echo "AssetRipper container exited early"; break; fi
             sleep 1
           done
           echo "server_up=$UP"
-          if [ "$UP" != "1" ]; then echo '--- srv.out ---'; cat /tmp/ar/srv.out || true; echo '--- ar.log ---'; cat /tmp/ar/ar.log || true; exit 1; fi
+          if [ "$UP" != "1" ]; then echo '--- srv.out ---'; cat /tmp/ar/srv.out || true; echo '--- ar.log ---'; cat /tmp/ar/ar.log || true; docker ps -a || true; exit 1; fi
           cat > /tmp/settings.txt <<'EOF'
           DefaultVersion=0.0.0a0&TargetVersion=0.0.0a0&PreferOriginalTextureExtension=true&BundledAssetsExportMode=DirectExport&ScriptContentLevel=Level3&AudioExportFormat=Default&ImageExportFormat=Png&LightmapTextureExportFormat=Yaml&SpriteExportMode=Yaml&ShaderExportMode=Dummy&TextExportMode=Parse&ScriptLanguageVersion=AutoSafe&ScriptExportMode=Decompiled&IgnoreStreamingAssets=false&StreamingAssetsMode=Extract&ExportUnreadableAssets=true
           EOF
-          curl -s -o /dev/null -w "settings:%{http_code}\n" --max-time 30 -X POST -H "Content-Type: application/x-www-form-urlencoded" --data @/tmp/settings.txt http://127.0.0.1:8125/Settings/Update || true
+          curl -s -o /dev/null -w "settings:%{http_code}\n" --max-time 60 -X POST -H "Content-Type: application/x-www-form-urlencoded" --data @/tmp/settings.txt http://127.0.0.1:8125/Settings/Update || true
           GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
-          echo "GAME_DIR=$GAME_DIR"
+          C_PATH="/game/${GAME_DIR#/tmp/game/}"
+          echo "GAME_DIR=$GAME_DIR C_PATH=$C_PATH"
           test -f "$GAME_DIR/GameAssembly.dll"
-          curl -s -o /tmp/load.out -w "LOAD:%{http_code} time:%{time_total}\n" --max-time 4200 -X POST --data-urlencode "path=$GAME_DIR" http://127.0.0.1:8125/LoadFolder || true
+          curl -s -o /tmp/load.out -w "LOAD:%{http_code} time:%{time_total}\n" --max-time 7500 -X POST --data-urlencode "path=$C_PATH" http://127.0.0.1:8125/LoadFolder || true
           cat /tmp/load.out | tail -c 1000 || true
           echo
           tail -40 /tmp/ar/ar.log || true
-          mkdir -p /tmp/export
-          curl -s -o /tmp/export.out -w "EXPORT:%{http_code} time:%{time_total}\n" --max-time 4800 -X POST --data-urlencode "path=/tmp/export" http://127.0.0.1:8125/Export/UnityProject || true
+          curl -s -o /tmp/export.out -w "EXPORT:%{http_code} time:%{time_total}\n" --max-time 8400 -X POST --data-urlencode "path=/export" http://127.0.0.1:8125/Export/UnityProject || true
           cat /tmp/export.out | tail -c 1000 || true
           echo
           tail -60 /tmp/ar/ar.log || true
-          kill $(cat /tmp/ar/ar.pid) 2>/dev/null || true
+          docker rm -f ar >/dev/null 2>&1 || true
           ls -la /tmp/export /tmp/export/ExportedProject || true
           du -sh /tmp/export/ExportedProject || true
           test -d /tmp/export/ExportedProject/Assets
