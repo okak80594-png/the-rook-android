@@ -1,8 +1,6 @@
 name: Export Colon Five project with AssetRipper
 
 on:
-  push:
-    branches: [colon5-build]
   workflow_dispatch:
 
 jobs:
