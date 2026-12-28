@@ -1,0 +1,122 @@
+name: Build BloxyB Lapping School Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [bloxy-build]
+    paths:
+      - .github/workflows/bloxy-build.yml
+
+jobs:
+  build:
+    name: Unity 2022.3 Android IL2CPP build (BloxyB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+
+      - name: Download BloxyB export
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl /tmp/exp
+          gh release download bloxy --repo "$GITHUB_REPOSITORY" --pattern bloxy_export.7z --dir dl --clobber
+          ls -lh dl
+          rm -rf ExportedProject /tmp/exp/*
+          7z x -y dl/bloxy_export.7z -o/tmp/exp > /dev/null
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export project root: $ROOT"
+          mv "$ROOT" ExportedProject
+          ls ExportedProject
+          du -sh ExportedProject
+          df -h / | tail -1
+
+      - name: Pull Unity image
+        run: docker pull unityci/editor:ubuntu-2022.3.62f3-android-3
+
+      - name: Fetch Unity packages
+        run: |
+          mkdir -p pkgcache
+          docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash -c 'for p in com.unity.ugui; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
+          for p in pkgcache/com.unity.*; do echo "== $p"; grep -m1 '"version"' "$p/package.json" || ls "$p" | head -5; done
+          python3 ci/bloxy_fetch_pkgs.py pkgcache
+          ls pkgcache
+
+      - name: Prepare project
+        run: python3 ci/bloxy_prepare.py ExportedProject pkgcache
+
+      - name: Make diagnostics archive
+        if: always()
+        run: |
+          mkdir -p diag
+          if [ -d ExportedProject ]; then
+            (cd ExportedProject && find Assets -maxdepth 3 -type d | sort > ../diag/dirs.txt || true)
+            (cd ExportedProject && tar rzf ../diag/scripts.tgz Assets/Scripts Assets/Editor 2>/dev/null || true)
+            cp Packages/manifest.json ../diag/manifest.json 2>/dev/null || true
+          fi
+          ls -la diag
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bloxy-diag
+          path: diag/*
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Activate license, build, return license
+        id: build
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          BUILD_METHOD: BloxyBuild.PerformBuild
+        run: |
+          timeout 300m docker run --rm --shm-size=2g \
+            -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
+            -v "$GITHUB_WORKSPACE":/project \
+            -w /project \
+            unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash /project/ci/inner-build.sh
+
+      - name: Upload APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bloxy-apk
+          path: ExportedProject/build/Android/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 0
+
+      - name: Publish APK to release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(find ExportedProject/build/Android -maxdepth 1 -name '*.apk' | head -1)
+          if [ -n "$APK" ]; then
+            cp "$APK" /tmp/BloxyB.apk
+            ls -lh /tmp/BloxyB.apk
+            gh release upload bloxy /tmp/BloxyB.apk --repo "$GITHUB_REPOSITORY" --clobber || true
+          fi
