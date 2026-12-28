@@ -32,19 +32,22 @@ jobs:
           GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 4 -name globalgamemanagers | head -1)")
           test -n "$GAME_DIR"
           echo "GAME_DIR=$GAME_DIR"
-          python3 ci/extract_assets.py --game-dir "$GAME_DIR" /tmp/exp --work /tmp/ar
-          du -sh /tmp/exp/ExportedProject
-          find /tmp/exp/ExportedProject -maxdepth 2 -type d | head -30
+          python3 ci/extract_assets.py --game-dir "$GAME_DIR" --output /tmp/exp --work /tmp/ar
+          PROJ=$(find /tmp/exp -maxdepth 3 -name Assets -type d | head -1); PROJ=$(dirname "$PROJ"); echo PROJ=$PROJ; du -sh "$PROJ"
+          find /tmp/exp -maxdepth 3 -type d | head -30
 
       - name: Pack artifacts
         run: |
           cd /tmp/exp
-          7z a -mx=3 -mmt=2 /tmp/colon5_export.7z ExportedProject > /tmp/7z.log
+          PROJ=$(find /tmp/exp -maxdepth 3 -name Assets -type d | head -1); PROJ=$(dirname "$PROJ"); ls -la "$PROJ"
+          7z a -mx=3 -mmt=2 /tmp/colon5_export.7z "$PROJ" > /tmp/7z.log
           ls -lh /tmp/colon5_export.7z
           mkdir -p /tmp/txt
-          cp -a ExportedProject/Assets/Scripts /tmp/txt/Scripts 2>/dev/null || true
-          cp -a ExportedProject/ProjectSettings /tmp/txt/ProjectSettings 2>/dev/null || true
-          cp ExportedProject/Assets/Editor 2>/dev/null -r /tmp/txt/Editor || true
+          PROJ=$(find /tmp/exp -maxdepth 3 -name Assets -type d | head -1); PROJ=$(dirname "$PROJ")
+          cp -a "$PROJ/Assets/Scripts" /tmp/txt/Scripts 2>/dev/null || true
+          cp -a "$PROJ/ProjectSettings" /tmp/txt/ProjectSettings 2>/dev/null || true
+          cp -a "$PROJ/Assets/Editor" /tmp/txt/Editor 2>/dev/null || true
+          find "$PROJ" -maxdepth 2 -type d | head -40
           cd /tmp/txt && 7z a -mx=5 /tmp/colon5_export_text.zip . > /dev/null
           ls -lh /tmp/colon5_export_text.zip
 
