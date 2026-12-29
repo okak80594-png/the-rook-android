@@ -341,6 +341,28 @@ for root, dirs, files in os.walk(ASSETS):
             removed_ai += 1
 log('removed AssemblyInfo.cs:', removed_ai)
 
+# ------------------------------------------------ case-only filename collisions
+# Unity warns about assets that differ only by letter case and can drop one of
+# them (Fence/fence, Concrete/concrete, Idle/idle). Rename the lower-case twin
+# while keeping its .meta, so the GUID references stay valid.
+for sub, upper_name, lower_name in (
+        ('AnimationClip', 'Idle.anim', 'idle.anim'),
+        ('Material', 'Concrete.mat', 'concrete.mat'),
+        ('Material', 'Fence.mat', 'fence.mat')):
+    pa = os.path.join(ASSETS, sub, upper_name)
+    pb = os.path.join(ASSETS, sub, lower_name)
+    if os.path.isfile(pa) and os.path.isfile(pb):
+        stem, ext = os.path.splitext(lower_name)
+        nb = os.path.join(ASSETS, sub, stem + '_alt' + ext)
+        k = 1
+        while os.path.exists(nb):
+            k += 1
+            nb = os.path.join(ASSETS, sub, stem + '_alt%d%s' % (k, ext))
+        os.replace(pb, nb)
+        if os.path.isfile(pb + '.meta'):
+            os.replace(pb + '.meta', nb + '.meta')
+        log('renamed case-collision asset', lower_name, '->', os.path.basename(nb))
+
 # ------------------------------------------------ unique scene GUIDs
 # Six map scenes share one GUID; give each its own and keep
 # LightingData.asset + EditorBuildSettings pointing at the right meta.
