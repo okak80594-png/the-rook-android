@@ -459,6 +459,29 @@ if os.path.isfile(cf2_bundle):
 else:
     log('WARNING: CF2 bundle missing:', cf2_bundle)
 
+# ------------------------------------------------ disable legacy mobile UI
+# The exported scenes still contain the old SimpleTouch/ProTouch canvas
+# hierarchy; CF2 replaces it completely, so keep it inactive from the start
+# instead of letting it flash/draw under the new controls.
+legacy_mobile_disabled = 0
+go_block_re = re.compile(r'(--- !u!1 &-?\d+\nGameObject:\n.*?)(?=\n--- !u!|\Z)', re.S)
+for scene_path in iter_files(os.path.join(ASSETS, 'Scene'), {'.unity'}):
+    scene_text = read_text(scene_path)
+    if 'm_Name: MobileControls' not in scene_text:
+        continue
+
+    def _disable_mobile_block(m):
+        block = m.group(1)
+        if re.search(r'(?m)^  m_Name: MobileControls\s*$', block):
+            return re.sub(r'(?m)^  m_IsActive: 1\s*$', '  m_IsActive: 0', block)
+        return block
+
+    new_scene = go_block_re.sub(_disable_mobile_block, scene_text)
+    if new_scene != scene_text:
+        write_text(scene_path, new_scene)
+        legacy_mobile_disabled += 1
+log('scenes with legacy MobileControls disabled:', legacy_mobile_disabled)
+
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_bloxy')
 ov_count = 0
