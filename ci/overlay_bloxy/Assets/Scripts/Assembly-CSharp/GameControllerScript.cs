@@ -166,13 +166,6 @@ public class GameControllerScript : MonoBehaviour
 		if (baldiScrpt == null && baldi != null) baldiScrpt = baldi.GetComponent<BaldiScript>();
 		if (BaldiBScript == null && bloxyb != null) BaldiBScript = bloxyb.GetComponent<NormalBaldiScript>();
 		if (BaldiBScript == null && baldi != null) BaldiBScript = baldi.GetComponent<NormalBaldiScript>();
-		if (baldi != null)
-		{
-			BaldiScript bs = baldi.GetComponent<BaldiScript>();
-			if (bs != null) baldiScrpt = bs;
-			NormalBaldiScript nbs = baldi.GetComponent<NormalBaldiScript>();
-			if (nbs != null) BaldiBScript = nbs;
-		}
 		if (playtimeScript == null && playtime != null) playtimeScript = playtime.GetComponent<PlaytimeScript>();
 		if (firstPrizeScript == null && firstPrize != null) firstPrizeScript = firstPrize.GetComponent<FirstPrizeScript>();
 		if (item == null || item.Length < 3) item = new int[3];
@@ -207,6 +200,7 @@ public class GameControllerScript : MonoBehaviour
 		if (reticle != null) reticle.SetActive(true);
 		// Keep TutorBaldi active so its intro voice (Blox_LappingSchool.ogg)
 		// plays; its renderer is disabled and it has no visible child sprites.
+		EnsureTutor();
 		EnsureNavMesh();
 		ActivateChaser();
 		foreach (EntranceScript e in Entrances ?? new EntranceScript[0])
@@ -304,14 +298,45 @@ public class GameControllerScript : MonoBehaviour
 		}
 	}
 
+	private void EnsureTutor()
+	{
+		if (baldiTutor == null) return;
+		ActivateHierarchy(baldiTutor);
+	}
+
+	private static void ActivateHierarchy(GameObject go)
+	{
+		if (go == null) return;
+		Transform t = go.transform;
+		while (t != null)
+		{
+			if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+			t = t.parent;
+		}
+		if (!go.activeSelf) go.SetActive(true);
+	}
+
 	private void ActivateChaser()
 	{
-		GameObject chaser = baldi != null ? baldi : bloxyb;
+		// Most maps use BaldiB (NormalBaldiScript). War points baldiScrpt at
+		// GRAHHH instead, and Blox uses Baldi's BossScript object, so prefer
+		// the actual chase script owner when the generic Baldi ref has no AI.
+		GameObject chaser = null;
+		if (baldi != null && baldi.GetComponent<NormalBaldiScript>() != null) chaser = baldi;
+		if (chaser == null && baldiScrpt != null) chaser = baldiScrpt.gameObject;
+		if (chaser == null && BaldiBScript != null) chaser = BaldiBScript.gameObject;
+		if (chaser == null && baldi != null) chaser = baldi;
+		if (chaser == null && bloxyb != null) chaser = bloxyb;
 		if (chaser == null) chaser = GameObject.Find("BaldiB");
 		if (chaser == null) chaser = GameObject.Find("Baldi");
 		if (chaser == null) chaser = GameObject.Find("BloxyB");
+		if (chaser == null) chaser = GameObject.Find("GRAHHH");
 		if (chaser == null) return;
-		if (!chaser.activeSelf) chaser.SetActive(true);
+		ActivateHierarchy(chaser);
+		NormalBaldiScript nbs = chaser.GetComponent<NormalBaldiScript>();
+		if (nbs != null) nbs.enabled = true;
+		BaldiScript bs = chaser.GetComponent<BaldiScript>();
+		if (bs != null) bs.enabled = true;
 		NavMeshAgent[] agents = chaser.GetComponentsInChildren<NavMeshAgent>(true);
 		for (int i = 0; i < agents.Length; i++)
 		{
