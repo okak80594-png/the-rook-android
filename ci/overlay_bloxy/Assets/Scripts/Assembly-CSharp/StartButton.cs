@@ -23,6 +23,9 @@ public class StartButton : MonoBehaviour
 		Time.timeScale = 1f;
 		AudioListener.pause = false;
 		string scene = currentMap.ToString();
+		// The native "the schoolhouse?" button points at the unfinished Blox
+		// boss scene; send it to the main Lapping School scene on Android.
+		if (currentMap == Map.Blox) scene = Map.LappingSchool.ToString();
 		PlayerPrefs.SetString("bloxy_scene", scene);
 		SceneManager.LoadScene(scene);
 	}
