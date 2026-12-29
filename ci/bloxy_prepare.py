@@ -97,6 +97,31 @@ for n in sorted(os.listdir(PKG)):
     pkg_cache_names.append(name)
 log('embedded packages:', ', '.join(f'{n}@{pkg_meta[n]["version"]}' for n in pkg_cache_names))
 
+# Prune package Tests/Samples folders and any remaining NUnit test sources;
+# they are compiled when packages are embedded and fail without test-framework.
+pruned = 0
+for n, info in pkg_meta.items():
+    base = info['dir']
+    for root, dirs, files in os.walk(base, topdown=True):
+        for dn in list(dirs):
+            if dn in ('Tests', 'Samples~', 'Documentation~'):
+                rm_path(os.path.join(root, dn))
+                rm_path(os.path.join(root, dn) + '.meta')
+                dirs.remove(dn)
+                pruned += 1
+    for root, dirs, files in os.walk(base):
+        for fn in files:
+            if not fn.endswith('.cs'):
+                continue
+            p = os.path.join(root, fn)
+            s = read_text(p)
+            if (re.search(r'^\s*using\s+(?:NUnit|UnityEngine\.TestTools|UnityEditor\.TestTools|NUnit\.Framework)', s, re.M)
+                    or 'UnityTestAttribute' in s):
+                rm_path(p)
+                rm_path(p + '.meta')
+                pruned += 1
+log('pruned package test dirs/files:', pruned)
+
 # ------------------------------------------------------- real script types
 real_strong = {}
 real_weak = {}
