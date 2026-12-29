@@ -23,7 +23,7 @@ public sealed class BloxyMobileControls : MonoBehaviour
 	private TouchTrackPad trackPad;
 	private TouchButton interactTb;
 	private TouchButton runTb;
-	private TouchButton jumpTb;
+	private TouchButton lookBehindTb;
 	private TouchButton pauseTb;
 	private TouchButton useTb;
 
@@ -32,7 +32,7 @@ public sealed class BloxyMobileControls : MonoBehaviour
 	private bool directInteract;
 	private bool directUse;
 	private bool directPause;
-	private bool directJump;
+	private bool directLookBehind;
 	private int lastSceneHandle = -999999;
 	private float nextVisibilityPoll;
 	private float nextLegacyPoll;
@@ -206,9 +206,8 @@ public sealed class BloxyMobileControls : MonoBehaviour
 		interactTb = GetButton(panelT, "Interact");
 		useTb = GetButton(panelT, "Use");
 		runTb = GetButton(panelT, "Run");
-		// The CF2 rig's extra third action button drives jump in BloxyB.
-		jumpTb = GetButton(panelT, "Look Behind");
-		if (jumpTb == null) jumpTb = GetButton(panelT, "Jump");
+		lookBehindTb = GetButton(panelT, "Look Behind");
+		if (lookBehindTb == null) lookBehindTb = GetButton(panelT, "LookBehind");
 		pauseTb = GetButton(panelT, "Pause");
 	}
 
@@ -257,7 +256,7 @@ public sealed class BloxyMobileControls : MonoBehaviour
 		directInteract = false;
 		directUse = false;
 		directPause = false;
-		directJump = false;
+		directLookBehind = false;
 	}
 
 	private void Update()
@@ -483,7 +482,7 @@ public sealed class BloxyMobileControls : MonoBehaviour
 		directInteract = false;
 		directUse = false;
 		directPause = false;
-		directJump = false;
+		directLookBehind = false;
 		int tc = Input.touchCount;
 		for (int i = 0; i < tc; i++)
 		{
@@ -495,7 +494,7 @@ public sealed class BloxyMobileControls : MonoBehaviour
 			}
 			if (TouchInButton(interactTb, t.position)) directInteract = true;
 			if (TouchInButton(useTb, t.position)) directUse = true;
-			if (TouchInButton(jumpTb, t.position)) directJump = true;
+			if (TouchInButton(lookBehindTb, t.position)) directLookBehind = true;
 			if (TouchInButton(pauseTb, t.position)) directPause = true;
 		}
 
@@ -503,7 +502,7 @@ public sealed class BloxyMobileControls : MonoBehaviour
 		BloxyMobileInput.SetAction("Run", run);
 		BloxyMobileInput.SetAction("Interact", directInteract || (interactTb != null && interactTb.Pressed()));
 		BloxyMobileInput.SetAction("UseItem", directUse || (useTb != null && useTb.Pressed()));
-		BloxyMobileInput.SetAction("Jump", directJump || (jumpTb != null && jumpTb.Pressed()));
+		BloxyMobileInput.SetAction("LookBehind", directLookBehind || (lookBehindTb != null && lookBehindTb.Pressed()));
 		BloxyMobileInput.SetAction("Pause", directPause || (pauseTb != null && pauseTb.Pressed()));
 	}
 }
