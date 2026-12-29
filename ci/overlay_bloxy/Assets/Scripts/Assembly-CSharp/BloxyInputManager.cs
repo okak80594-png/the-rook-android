@@ -11,7 +11,7 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 
 	private static readonly string[] ActionNames =
 	{
-		"Jump", "UseItem", "Interact", "Run", "DropItem", "Pause", "Enter", "Next"
+		"Jump", "LookBehind", "UseItem", "Interact", "Run", "DropItem", "Pause", "Enter", "Next"
 	};
 
 	private readonly Dictionary<string, bool> held = new Dictionary<string, bool>();
@@ -38,6 +38,9 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 		switch (actionName.Trim().ToLowerInvariant().Replace(" ", ""))
 		{
 			case "jump": return "Jump";
+			case "lookbehind": return "LookBehind";
+			case "look": return "LookBehind";
+			case "lookback": return "LookBehind";
 			case "useitem": return "UseItem";
 			case "use": return "UseItem";
 			case "interact": return "Interact";
@@ -128,7 +131,7 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 		Vector2 look = Vector2.zero;
 
 		// Keyboard / desktop fallback.
-		bool jumpKey = Input.GetKey(KeyCode.Space);
+		bool lookBehindKey = Input.GetKey(KeyCode.Space);
 		bool useKey = Input.GetKey(KeyCode.F) || (Input.GetMouseButton(0) && !Application.isMobilePlatform);
 		bool interactKey = Input.GetKey(KeyCode.E);
 		bool runKey = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -142,7 +145,7 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 		if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) move.x += 1f;
 		if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) move.x -= 1f;
 
-		bool mJump = false;
+		bool mLookBehind = false;
 		bool mUse = false;
 		bool mInteract = false;
 		bool mRun = false;
@@ -159,7 +162,7 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 			move += mv;
 			lookAccumX += BloxyMobileInput.ConsumeLookX();
 			lookAccumY += BloxyMobileInput.ConsumeLookY();
-			mJump = BloxyMobileInput.IsHeld("Jump");
+			mLookBehind = BloxyMobileInput.IsHeld("LookBehind");
 			mUse = BloxyMobileInput.IsHeld("UseItem");
 			mInteract = BloxyMobileInput.IsHeld("Interact");
 			mRun = BloxyMobileInput.IsHeld("Run");
@@ -169,7 +172,8 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 			mNext = BloxyMobileInput.IsHeld("Next");
 		}
 
-		held["Jump"] = jumpKey || mJump;
+		held["Jump"] = false;
+		held["LookBehind"] = lookBehindKey || mLookBehind;
 		held["UseItem"] = useKey || mUse;
 		held["Interact"] = interactKey || mInteract;
 		held["Run"] = runKey || runToggle || mRun;
