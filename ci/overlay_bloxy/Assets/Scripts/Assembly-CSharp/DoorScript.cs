@@ -51,11 +51,18 @@ public class DoorScript : MonoBehaviour
 			if (gc != null) player = gc.playerTransform;
 		}
 		if (player == null) return;
-		float dist = Vector3.Distance(player.position, transform.position);
-		if (!bDoorLocked && dist < openingDistance)
+		if (bDoorLocked)
 		{
-			if (!bDoorOpen) OpenDoor();
+			if (bDoorOpen) SetOpen(false);
+			return;
+		}
+		Vector3 toDoor = transform.position - player.position;
+		toDoor.y = 0f;
+		float dist = toDoor.magnitude;
+		if (dist < openingDistance)
+		{
 			closeDelay = 0.8f;
+			if (!bDoorOpen && WantsOpen(toDoor, dist)) OpenDoor();
 		}
 		else if (bDoorOpen)
 		{
@@ -67,6 +74,17 @@ public class DoorScript : MonoBehaviour
 				if (silentOpens > 0) silentOpens--;
 			}
 		}
+	}
+
+	private bool WantsOpen(Vector3 toDoor, float dist)
+	{
+		if (dist > openingDistance || dist < 0.001f) return false;
+		Vector3 flat = toDoor;
+		flat.y = 0f;
+		if (flat.sqrMagnitude > 0.0001f && Vector3.Dot(player.forward, flat.normalized) < 0.12f) return false;
+		BloxyInputManager bim = BloxyInputManager.Instance;
+		if (bim == null) return false;
+		return bim.GetActionDown("Interact") || bim.PrimaryClickDown();
 	}
 
 	public void OpenDoor()
