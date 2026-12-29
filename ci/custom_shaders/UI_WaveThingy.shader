@@ -17,7 +17,6 @@ Shader "UI/WaveThingy" {
 			#pragma vertex vert
 			#pragma fragment frag
 			#include "UnityCG.cginc"
-			#include "UnityUI.cginc"
 			sampler2D _MainTex;
 			float4 _MainTex_ST;
 			float _Speed;
@@ -45,9 +44,7 @@ Shader "UI/WaveThingy" {
 				return o;
 			}
 			fixed4 frag (v2f i) : SV_Target {
-				fixed4 col = tex2D(_MainTex, i.texcoord) * i.color;
-				col.a *= UnityGet2DClipping(i.worldPosition.xy, _ClipRect);
-				return col;
+				return tex2D(_MainTex, i.texcoord) * i.color;
 			}
 			ENDCG
 		}
