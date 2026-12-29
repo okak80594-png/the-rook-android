@@ -104,7 +104,11 @@ for n, info in pkg_meta.items():
     base = info['dir']
     for root, dirs, files in os.walk(base, topdown=True):
         for dn in list(dirs):
-            if dn in ('Tests', 'Samples~', 'Documentation~'):
+            dl = dn.lower()
+            if (dn in ('Samples~', 'Documentation~')
+                    or dl in ('test', 'tests')
+                    or dl.endswith('.test') or dl.endswith('.tests')
+                    or dl.endswith('tests')):
                 rm_path(os.path.join(root, dn))
                 rm_path(os.path.join(root, dn) + '.meta')
                 dirs.remove(dn)
