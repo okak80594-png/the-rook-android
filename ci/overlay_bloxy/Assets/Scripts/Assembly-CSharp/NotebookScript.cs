@@ -8,7 +8,6 @@ public class NotebookScript : MonoBehaviour
 	public float respawnTime;
 	public bool up;
 	public Transform player;
-	public GameObject learningGame;
 	public AudioSource audioDevice;
 	private Vector3 startPos;
 	private bool collecting;
@@ -52,22 +51,6 @@ public class NotebookScript : MonoBehaviour
 		transform.position = new Vector3(pos.x, pos.y - 50f, pos.z);
 		if (audioDevice != null && audioDevice.clip != null) audioDevice.Play();
 		gc.CollectNotebook();
-		if (learningGame != null && !gc.learningActive)
-		{
-			GameObject go = Instantiate(learningGame);
-			MathGameScript mgs = go.GetComponentInChildren<MathGameScript>(true);
-			if (mgs != null)
-			{
-				mgs.gc = gc;
-				mgs.baldiScript = bsc;
-				if (collector != null) mgs.playerPosition = collector.position;
-				gc.ActivateLearningGame();
-			}
-			else
-			{
-				Destroy(go);
-			}
-		}
 	}
 
 	private void Update()
