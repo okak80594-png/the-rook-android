@@ -228,6 +228,7 @@ public class GameControllerScript : MonoBehaviour
 		UpdateNotebookCount();
 		UpdateLapCount();
 		UpdateItemSelection();
+		RepositionHud();
 		LockMouse();
 		initialized = true;
 	}
@@ -261,6 +262,23 @@ public class GameControllerScript : MonoBehaviour
 			if (BIM.GetActionDown("UseItem")) UseItem();
 			if (BIM.GetActionDown("DropItem")) DropItem();
 		}
+	}
+
+	private void RepositionHud()
+	{
+		GameObject face = GameObject.Find("Hud/BloxyCator");
+		if (face == null) face = GameObject.Find("BloxyCator");
+		if (face == null) return;
+		RectTransform rt = face.GetComponent<RectTransform>();
+		if (rt != null)
+		{
+			rt.anchorMin = new Vector2(0.5f, 0f);
+			rt.anchorMax = new Vector2(0.5f, 0f);
+			rt.pivot = new Vector2(0.5f, 0f);
+			rt.anchoredPosition = Vector2.zero;
+		}
+		Image img = face.GetComponent<Image>();
+		if (img != null) img.raycastTarget = false;
 	}
 
 	private void UpdateLapCount()
