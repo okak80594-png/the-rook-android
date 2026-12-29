@@ -55,6 +55,18 @@ public class BaldiScript : MonoBehaviour
 		if (baldiSpeedScale <= 0f) baldiSpeedScale = 1f;
 		previous = transform.position;
 		if (agent != null) agent.enabled = true;
+		EnsureOnNavMesh();
+	}
+
+	private void EnsureOnNavMesh()
+	{
+		if (agent == null || !agent.enabled) return;
+		if (agent.isOnNavMesh) return;
+		NavMeshHit hit;
+		if (NavMesh.SamplePosition(transform.position, out hit, 12f, NavMesh.AllAreas))
+		{
+			agent.Warp(hit.position);
+		}
 	}
 
 	private void Update()
@@ -70,7 +82,12 @@ public class BaldiScript : MonoBehaviour
 			antiHearingTime -= Time.deltaTime;
 			antiHearing = antiHearingTime > 0f;
 		}
-		if (agent == null || !agent.enabled || !agent.isOnNavMesh) return;
+		if (agent == null || !agent.enabled) return;
+		if (!agent.isOnNavMesh)
+		{
+			EnsureOnNavMesh();
+			if (!agent.isOnNavMesh) return;
+		}
 		float distToPlayer = Vector3.Distance(transform.position, player.position);
 		Vector3 destination = player.position;
 		if (heardTimer > 0f)
@@ -78,7 +95,7 @@ public class BaldiScript : MonoBehaviour
 			heardTimer -= Time.deltaTime;
 			destination = heardTarget;
 		}
-		else if (gc.spoopMode || gc.finaleMode || gc.notebooks >= Mathf.Max(1, gc.notebooksBeforeStart) || distToPlayer < 15f)
+		else if (gc.spoopMode || gc.finaleMode || gc.notebooks >= Mathf.Max(1, gc.notebooksBeforeStart) || distToPlayer < 24f)
 		{
 			destination = player.position;
 		}
@@ -99,12 +116,15 @@ public class BaldiScript : MonoBehaviour
 				destination = transform.position;
 			}
 		}
-		float sp = (speed > 0f ? speed : 5f) * baldiSpeedScale * (1f + baldiAnger * 0.12f + baldiTempAnger * 0.08f);
+		float rawSpeed = (speed > 0f ? speed : 5f) * (baldiSpeedScale > 0f ? baldiSpeedScale : 1f);
+		float baseSpeed = Mathf.Clamp(rawSpeed, 2.5f, 8.5f);
+		float sp = baseSpeed * (1f + baldiAnger * 0.12f + baldiTempAnger * 0.08f);
 		if (endless) sp += EndlessSpeedOverTime * Time.timeSinceLevelLoad;
-		agent.speed = Mathf.Clamp(sp, 2.5f, 20f);
+		agent.speed = Mathf.Clamp(sp, 2.5f, 14f);
 		agent.SetDestination(destination);
+		bool moving = agent.velocity.sqrMagnitude > 0.04f || (destination - transform.position).sqrMagnitude > 0.25f;
 		soundTimer -= Time.deltaTime;
-		if (soundTimer <= 0f && Runs != null && Runs.Length > 0 && baldiAudio != null)
+		if (moving && soundTimer <= 0f && Runs != null && Runs.Length > 0 && baldiAudio != null)
 		{
 			soundTimer = 1.5f;
 			lastSoundIndex = (lastSoundIndex + 1) % Runs.Length;
