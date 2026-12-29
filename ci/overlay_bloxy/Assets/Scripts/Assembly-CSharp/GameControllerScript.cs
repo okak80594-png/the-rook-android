@@ -178,6 +178,7 @@ public class GameControllerScript : MonoBehaviour
 		gameOver = false;
 		gamePaused = false;
 		learningActive = false;
+		RemoveLearningGame();
 		if (Spawn == Vector3.zero && playerTransform != null) Spawn = playerTransform.position;
 		itemNames = new string[] { "Nothing", "Zesty Bar", "Yellow Door Lock", "Key", "BSODA", "Quarter", "Tape", "Alarm Clock", "WD-NoSquee", "Safety Scissors", "Boots" };
 		BIM = BloxyInputManager.Instance;
@@ -495,17 +496,28 @@ public class GameControllerScript : MonoBehaviour
 
 	public void ActivateLearningGame()
 	{
-		learningActive = true;
-		Time.timeScale = 0f;
-		UnlockMouse();
+		learningActive = false;
 	}
 
 	public void DeactivateLearningGame(GameObject subject)
 	{
 		learningActive = false;
-		Time.timeScale = gamePaused ? 0f : 1f;
 		if (subject != null) Destroy(subject);
-		if (!gamePaused) LockMouse();
+	}
+
+	private void RemoveLearningGame()
+	{
+		foreach (MathGameScript mgs in FindObjectsOfType<MathGameScript>(true))
+		{
+			if (mgs != null) Destroy(mgs.gameObject);
+		}
+		foreach (Transform t in FindObjectsOfType<Transform>(true))
+		{
+			if (t != null && (t.name == "MathGame" || t.name == "YCTP"))
+			{
+				Destroy(t.gameObject);
+			}
+		}
 	}
 
 	private void IncreaseItemSelection()
