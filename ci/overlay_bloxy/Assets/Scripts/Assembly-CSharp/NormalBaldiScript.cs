@@ -37,6 +37,7 @@ public class NormalBaldiScript : MonoBehaviour
 	private Vector3 heardTarget;
 	private float heardTimer;
 	private PlayerScript playerScript;
+	private float soundTimer;
 
 	private void Start()
 	{
@@ -53,6 +54,18 @@ public class NormalBaldiScript : MonoBehaviour
 		if (timeToMove <= 0f) timeToMove = baseTime;
 		previous = transform.position;
 		agent.enabled = true;
+		EnsureOnNavMesh();
+	}
+
+	private void EnsureOnNavMesh()
+	{
+		if (agent == null || !agent.enabled) return;
+		if (agent.isOnNavMesh) return;
+		NavMeshHit hit;
+		if (NavMesh.SamplePosition(transform.position, out hit, 12f, NavMesh.AllAreas))
+		{
+			agent.Warp(hit.position);
+		}
 	}
 
 	private void Update()
@@ -68,7 +81,12 @@ public class NormalBaldiScript : MonoBehaviour
 			antiHearingTime -= Time.deltaTime;
 			antiHearing = antiHearingTime > 0f;
 		}
-		if (agent == null || !agent.enabled || !agent.isOnNavMesh) return;
+		if (agent == null || !agent.enabled) return;
+		if (!agent.isOnNavMesh)
+		{
+			EnsureOnNavMesh();
+			if (!agent.isOnNavMesh) return;
+		}
 		Move();
 	}
 
@@ -89,7 +107,7 @@ public class NormalBaldiScript : MonoBehaviour
 		if (gc == null || player == null) return false;
 		if (gc.spoopMode || gc.finaleMode) return true;
 		if (gc.notebooks >= Mathf.Max(1, gc.notebooksBeforeStart)) return true;
-		return Vector3.Distance(transform.position, player.position) < 14f;
+		return Vector3.Distance(transform.position, player.position) < 24f;
 	}
 
 	public void TargetPlayer()
@@ -135,10 +153,18 @@ public class NormalBaldiScript : MonoBehaviour
 				destination = wanderTarget != null ? wanderTarget.position : transform.position;
 			}
 		}
-		float baseSpeed = speed > 0f ? speed : 5f;
+		float rawSpeed = (speed > 0f ? speed : 5f) * (baldiSpeedScale > 0f ? baldiSpeedScale : 1f);
+		float baseSpeed = Mathf.Clamp(rawSpeed, 2.5f, 8.5f);
 		float angerBoost = 1f + baldiAnger * 0.12f + baldiTempAnger * 0.08f;
-		agent.speed = Mathf.Clamp(baseSpeed * baldiSpeedScale * angerBoost, 2.5f, 18f);
+		agent.speed = Mathf.Clamp(baseSpeed * angerBoost, 2.5f, 14f);
 		agent.SetDestination(destination);
+		bool moving = agent.velocity.sqrMagnitude > 0.04f || (destination - transform.position).sqrMagnitude > 0.25f;
+		soundTimer -= Time.deltaTime;
+		if (moving && soundTimer <= 0f && baldiAudio != null && slap != null)
+		{
+			soundTimer = 1.1f;
+			baldiAudio.PlayOneShot(slap, 0.55f);
+		}
 		if (distToPlayer < 1.9f && Time.timeScale > 0f && playerScript != null)
 		{
 			playerScript.Die("Baldi");
