@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
+using Unity.AI.Navigation;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -164,6 +166,13 @@ public class GameControllerScript : MonoBehaviour
 		if (baldiScrpt == null && baldi != null) baldiScrpt = baldi.GetComponent<BaldiScript>();
 		if (BaldiBScript == null && bloxyb != null) BaldiBScript = bloxyb.GetComponent<NormalBaldiScript>();
 		if (BaldiBScript == null && baldi != null) BaldiBScript = baldi.GetComponent<NormalBaldiScript>();
+		if (baldi != null)
+		{
+			BaldiScript bs = baldi.GetComponent<BaldiScript>();
+			if (bs != null) baldiScrpt = bs;
+			NormalBaldiScript nbs = baldi.GetComponent<NormalBaldiScript>();
+			if (nbs != null) BaldiBScript = nbs;
+		}
 		if (playtimeScript == null && playtime != null) playtimeScript = playtime.GetComponent<PlaytimeScript>();
 		if (firstPrizeScript == null && firstPrize != null) firstPrizeScript = firstPrize.GetComponent<FirstPrizeScript>();
 		if (item == null || item.Length < 3) item = new int[3];
@@ -196,7 +205,10 @@ public class GameControllerScript : MonoBehaviour
 		if (pauseMenu != null) pauseMenu.SetActive(false);
 		if (warning != null) warning.SetActive(false);
 		if (reticle != null) reticle.SetActive(true);
-		if (baldiTutor != null) baldiTutor.SetActive(false);
+		// Keep TutorBaldi active so its intro voice (Blox_LappingSchool.ogg)
+		// plays; its renderer is disabled and it has no visible child sprites.
+		EnsureNavMesh();
+		ActivateChaser();
 		foreach (EntranceScript e in Entrances ?? new EntranceScript[0])
 		{
 			if (e != null) { e.gc = this; e.Raise(); }
@@ -261,6 +273,59 @@ public class GameControllerScript : MonoBehaviour
 			}
 			if (BIM.GetActionDown("UseItem")) UseItem();
 			if (BIM.GetActionDown("DropItem")) DropItem();
+		}
+	}
+
+	private void EnsureNavMesh()
+	{
+		if (NavMesh.CalculateTriangulation().vertices.Length > 0) return;
+		Collider[] playerColliders = player != null ? player.GetComponentsInChildren<Collider>(true) : new Collider[0];
+		bool[] wasEnabled = new bool[playerColliders.Length];
+		for (int i = 0; i < playerColliders.Length; i++)
+		{
+			if (playerColliders[i] == null) continue;
+			wasEnabled[i] = playerColliders[i].enabled;
+			playerColliders[i].enabled = false;
+		}
+		NavMeshSurface surface = GetComponent<NavMeshSurface>();
+		if (surface == null) surface = gameObject.AddComponent<NavMeshSurface>();
+		surface.collectObjects = CollectObjects.All;
+		surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+		surface.layerMask = ~0;
+		surface.BuildNavMesh();
+		if (NavMesh.CalculateTriangulation().vertices.Length == 0)
+		{
+			surface.useGeometry = NavMeshCollectGeometry.RenderMeshes;
+			surface.BuildNavMesh();
+		}
+		for (int i = 0; i < playerColliders.Length; i++)
+		{
+			if (playerColliders[i] != null) playerColliders[i].enabled = wasEnabled[i];
+		}
+	}
+
+	private void ActivateChaser()
+	{
+		GameObject chaser = baldi != null ? baldi : bloxyb;
+		if (chaser == null) chaser = GameObject.Find("BaldiB");
+		if (chaser == null) chaser = GameObject.Find("Baldi");
+		if (chaser == null) chaser = GameObject.Find("BloxyB");
+		if (chaser == null) return;
+		if (!chaser.activeSelf) chaser.SetActive(true);
+		NavMeshAgent[] agents = chaser.GetComponentsInChildren<NavMeshAgent>(true);
+		for (int i = 0; i < agents.Length; i++)
+		{
+			NavMeshAgent agent = agents[i];
+			if (agent == null) continue;
+			agent.enabled = true;
+			if (!agent.isOnNavMesh)
+			{
+				NavMeshHit hit;
+				if (NavMesh.SamplePosition(agent.transform.position, out hit, 12f, NavMesh.AllAreas))
+				{
+					agent.Warp(hit.position);
+				}
+			}
 		}
 	}
 
