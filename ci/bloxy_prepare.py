@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sys
+import tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.abspath(sys.argv[1])
@@ -424,6 +425,17 @@ editor_dir = os.path.join(ASSETS, 'Editor')
 os.makedirs(editor_dir, exist_ok=True)
 shutil.copyfile(os.path.join(HERE, 'BloxyBuild.cs'), os.path.join(editor_dir, 'BloxyBuild.cs'))
 log('copied BloxyBuild.cs -> Assets/Editor/BloxyBuild.cs')
+
+# ------------------------------------------------ CF2 bundle
+# Control Freak 2 plugin + CF2-Rig prefab/textures are shipped as a small
+# tarball so the Bloxy branch stays compact; extract before overlay copy.
+cf2_bundle = os.path.join(HERE, 'bloxy_cf2.tar.gz')
+if os.path.isfile(cf2_bundle):
+    with tarfile.open(cf2_bundle, 'r:gz') as tf:
+        tf.extractall(PROJ)
+    log('extracted CF2 bundle:', cf2_bundle)
+else:
+    log('WARNING: CF2 bundle missing:', cf2_bundle)
 
 # ------------------------------------------------ overlay
 ov = os.path.join(HERE, 'overlay_bloxy')
