@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+[DefaultExecutionOrder(-9000)]
 public class BloxyInputManager : Singleton<BloxyInputManager>
 {
 	public Vector2 MoveInput { get; private set; }
@@ -16,23 +17,10 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 	private readonly Dictionary<string, bool> held = new Dictionary<string, bool>();
 	private readonly Dictionary<string, bool> prev = new Dictionary<string, bool>();
 
-	private readonly HashSet<int> buttonTouches = new HashSet<int>();
-	private readonly Dictionary<int, string> touchAction = new Dictionary<int, string>();
-	private readonly Dictionary<int, Vector2> touchStart = new Dictionary<int, Vector2>();
-	private bool hasJoystick;
-	private int joystickTouch = -1;
-	private Vector2 joystickOrigin;
-	private Vector2 joystickKnob;
-	private int lookTouch = -1;
-	private Vector2 lookLast;
 	private float lookAccumX;
 	private float lookAccumY;
 	private bool runToggle;
 	private int primaryClickFrame = -1;
-
-	private Texture2D white;
-	private GUIStyle labelStyle;
-	private GUIStyle smallStyle;
 
 	protected override void Awake()
 	{
@@ -42,15 +30,6 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 			held[a] = false;
 			prev[a] = false;
 		}
-		white = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-		white.SetPixel(0, 0, Color.white);
-		white.Apply();
-	}
-
-	protected override void OnDestroy()
-	{
-		base.OnDestroy();
-		if (white != null) Destroy(white);
 	}
 
 	private static string Canon(string actionName)
@@ -97,7 +76,9 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 	{
 		if (slotID < 0 || slotID > 2) return false;
 		if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + slotID))) return true;
-		return GetActionDown("Next") && slotID == 0 && false;
+		if (Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad1 + slotID))) return true;
+		if (BloxyMobileInput.ConsumeSlot(slotID)) return true;
+		return false;
 	}
 
 	public bool PrimaryClickDown()
@@ -116,48 +97,16 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 	public bool RunActive => held["Run"] || runToggle;
 	public int CurrentSlot { get; private set; }
 
-	private static bool InRect(Vector2 p, float x0, float y0, float x1, float y1)
+	private bool controlsDisabled
 	{
-		float nx = p.x / Mathf.Max(1f, Screen.width);
-		float ny = p.y / Mathf.Max(1f, Screen.height);
-		return nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1;
-	}
-
-	private static readonly string[] TouchButtons =
-	{
-		"Jump", "UseItem", "Interact", "Run", "DropItem", "Pause", "Next"
-	};
-
-	// Rects in bottom-left normalized coordinates (matching Input.touches).
-	private static bool GetButtonRect(string action, out float x0, out float y0, out float x1, out float y1)
-	{
-		switch (action)
+		get
 		{
-			case "Jump": x0 = 0.80f; y0 = 0.16f; x1 = 0.99f; y1 = 0.36f; return true;
-			case "UseItem": x0 = 0.60f; y0 = 0.08f; x1 = 0.78f; y1 = 0.28f; return true;
-			case "Interact": x0 = 0.80f; y0 = 0.38f; x1 = 0.99f; y1 = 0.58f; return true;
-			case "Run": x0 = 0.60f; y0 = 0.30f; x1 = 0.78f; y1 = 0.50f; return true;
-			case "DropItem": x0 = 0.60f; y0 = 0.52f; x1 = 0.78f; y1 = 0.72f; return true;
-			case "Next": x0 = 0.80f; y0 = 0.60f; x1 = 0.99f; y1 = 0.78f; return true;
-			case "Pause": x0 = 0.015f; y0 = 0.88f; x1 = 0.13f; y1 = 0.985f; return true;
+			if (!ControlsVisible) return true;
+			if (BloxyMobileInput.Active) return false;
+			return GameControllerScript.Instance != null && (GameControllerScript.Instance.learningActive || GameControllerScript.Instance.gamePaused);
 		}
-		x0 = y0 = x1 = y1 = 0f;
-		return false;
 	}
 
-	private string ButtonAt(Vector2 screenPos)
-	{
-		foreach (string b in TouchButtons)
-		{
-			if (GetButtonRect(b, out float x0, out float y0, out float x1, out float y1) && InRect(screenPos, x0, y0, x1, y1))
-			{
-				return b;
-			}
-		}
-		return null;
-	}
-
-	private bool touchLook;
 	private void Update()
 	{
 		foreach (string a in ActionNames)
@@ -166,10 +115,21 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 			held[a] = false;
 		}
 		MoveInput = Vector2.zero;
+
+		if (Input.touchCount > 0) UsingTouch = true;
+
+		if (controlsDisabled)
+		{
+			runToggle = false;
+			return;
+		}
+
 		Vector2 move = Vector2.zero;
 		Vector2 look = Vector2.zero;
+
+		// Keyboard / desktop fallback.
 		bool jumpKey = Input.GetKey(KeyCode.Space);
-		bool useKey = Input.GetKey(KeyCode.F) || Input.GetMouseButton(0) && !Application.isMobilePlatform;
+		bool useKey = Input.GetKey(KeyCode.F) || (Input.GetMouseButton(0) && !Application.isMobilePlatform);
 		bool interactKey = Input.GetKey(KeyCode.E);
 		bool runKey = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 		bool dropKey = Input.GetKey(KeyCode.Q);
@@ -182,136 +142,41 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 		if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) move.x += 1f;
 		if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) move.x -= 1f;
 
-		if (Input.touchCount > 0) UsingTouch = true;
-		if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0)) { /* keep touch mode on mobile */ }
+		bool mJump = false;
+		bool mUse = false;
+		bool mInteract = false;
+		bool mRun = false;
+		bool mDrop = false;
+		bool mPause = false;
+		bool mEnter = false;
+		bool mNext = false;
 
-		// Touch handling.
-		Dictionary<int, Touch> activeTouches = new Dictionary<int, Touch>();
-		bool sawJoystick = false;
-		for (int i = 0; i < Input.touchCount; i++)
+		// Control Freak 2 mobile input.
+		if (BloxyMobileInput.Active)
 		{
-			Touch t = Input.GetTouch(i);
-			activeTouches[t.fingerId] = t;
-			Vector2 p = t.position;
-			if (touchAction.TryGetValue(t.fingerId, out string act))
-			{
-				if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
-				{
-					touchAction.Remove(t.fingerId);
-					buttonTouches.Remove(t.fingerId);
-				}
-				else if (act != null)
-				{
-					buttonTouches.Add(t.fingerId);
-				}
-				continue;
-			}
-			if (t.phase == TouchPhase.Began)
-			{
-				if (ControlsVisible)
-				{
-					string b = ButtonAt(p);
-					if (b != null)
-					{
-						touchAction[t.fingerId] = b;
-						buttonTouches.Add(t.fingerId);
-						RefreshAction(b);
-						if (b == "Run") runToggle = !runToggle;
-						continue;
-					}
-					if (p.x < Screen.width * 0.45f && p.y < Screen.height * 0.70f && !hasJoystick)
-					{
-						hasJoystick = true;
-						joystickTouch = t.fingerId;
-						joystickOrigin = p;
-						joystickKnob = p;
-						sawJoystick = true;
-						continue;
-					}
-					if (p.x > Screen.width * 0.40f && lookTouch < 0)
-					{
-						lookTouch = t.fingerId;
-						lookLast = p;
-					}
-				}
-			}
-			if (t.fingerId == joystickTouch)
-			{
-				if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
-				{
-					hasJoystick = false;
-					joystickTouch = -1;
-				}
-				else
-				{
-					sawJoystick = true;
-					float radius = Mathf.Min(Screen.width, Screen.height) * 0.12f;
-					Vector2 d = p - joystickOrigin;
-					if (d.magnitude > radius) d = d.normalized * radius;
-					joystickKnob = joystickOrigin + d;
-					move += d / radius;
-				}
-			}
-			else if (t.fingerId == lookTouch)
-			{
-				if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
-				{
-					lookTouch = -1;
-				}
-				else if (t.phase == TouchPhase.Moved)
-				{
-					Vector2 d = p - lookLast;
-					lookLast = p;
-					look += d * 0.12f;
-				}
-			}
-		}
-		if (!sawJoystick && hasJoystick)
-		{
-			hasJoystick = false;
-			joystickTouch = -1;
-		}
-		if (controlsDisabled)
-		{
-			foreach (string a in ActionNames) held[a] = false;
-			MoveInput = Vector2.zero;
-			touchAction.Clear();
-			buttonTouches.Clear();
-			hasJoystick = false;
-			joystickTouch = -1;
-			lookTouch = -1;
-			runToggle = false;
-			return;
+			Vector2 mv = BloxyMobileInput.Move;
+			if (mv.sqrMagnitude > 1f) mv = mv.normalized;
+			move += mv;
+			lookAccumX += BloxyMobileInput.ConsumeLookX();
+			lookAccumY += BloxyMobileInput.ConsumeLookY();
+			mJump = BloxyMobileInput.IsHeld("Jump");
+			mUse = BloxyMobileInput.IsHeld("UseItem");
+			mInteract = BloxyMobileInput.IsHeld("Interact");
+			mRun = BloxyMobileInput.IsHeld("Run");
+			mDrop = BloxyMobileInput.IsHeld("DropItem");
+			mPause = BloxyMobileInput.IsHeld("Pause");
+			mEnter = BloxyMobileInput.IsHeld("Enter");
+			mNext = BloxyMobileInput.IsHeld("Next");
 		}
 
-		// Determine held action states from touches + keyboard.
-		foreach (string a in ActionNames)
-		{
-			bool on = false;
-			if (a == "Jump") on = jumpKey;
-			else if (a == "UseItem") on = useKey;
-			else if (a == "Interact") on = interactKey;
-			else if (a == "Run") on = runKey || runToggle;
-			else if (a == "DropItem") on = dropKey;
-			else if (a == "Pause") on = pauseKey;
-			else if (a == "Enter") on = enterKey;
-			else if (a == "Next") on = nextKey;
-			foreach (int id in buttonTouches)
-			{
-				if (touchAction.TryGetValue(id, out string act) && act == a)
-				{
-					on = true;
-					if (a == "Run") on = true;
-				}
-			}
-			if (a == "Run" && runToggle) on = true;
-			held[a] = on;
-		}
-		if (GetActionDown("Run") && !runToggle && !runKey)
-		{
-			// Button toggles in the touch handler; keyboard hold does not toggle.
-		}
-		if (GetActionUp("Run")) { /* keep toggle */ }
+		held["Jump"] = jumpKey || mJump;
+		held["UseItem"] = useKey || mUse;
+		held["Interact"] = interactKey || mInteract;
+		held["Run"] = runKey || runToggle || mRun;
+		held["DropItem"] = dropKey || mDrop;
+		held["Pause"] = pauseKey || mPause;
+		held["Enter"] = enterKey || mEnter;
+		held["Next"] = nextKey || mNext;
 
 		if (GetActionDown("UseItem") || GetActionDown("Interact"))
 		{
@@ -322,94 +187,16 @@ public class BloxyInputManager : Singleton<BloxyInputManager>
 			CurrentSlot = (CurrentSlot + 1) % 3;
 		}
 
-		// Desktop mouse look when no touch look is active.
-		if (lookTouch < 0 && !UsingTouch)
+		// Desktop mouse look when no mobile rig is active.
+		if (!BloxyMobileInput.Active)
 		{
 			look.x += Input.GetAxisRaw("Mouse X") * 10f;
 			look.y += Input.GetAxisRaw("Mouse Y") * 10f;
 		}
+		lookAccumX += look.x;
+		lookAccumY += look.y;
 
 		if (move.sqrMagnitude > 1f) move = move.normalized;
 		MoveInput = move;
-		lookAccumX += look.x;
-		lookAccumY += look.y;
-		_ = activeTouches;
-	}
-
-	private bool controlsDisabled => !ControlsVisible || (GameControllerScript.Instance != null && (GameControllerScript.Instance.learningActive || GameControllerScript.Instance.gamePaused));
-
-	private void RefreshAction(string b)
-	{
-		if (!prev.ContainsKey(b))
-		{
-			prev[b] = false;
-			held[b] = false;
-		}
-	}
-
-	private void OnGUI()
-	{
-		if (!ControlsVisible) return;
-		if (GameControllerScript.Instance != null && (GameControllerScript.Instance.learningActive || GameControllerScript.Instance.gamePaused)) return;
-		if (white == null) return;
-		float unit = Mathf.Min(Screen.width, Screen.height);
-		if (labelStyle == null)
-		{
-			labelStyle = new GUIStyle(GUI.skin.label);
-			labelStyle.alignment = TextAnchor.MiddleCenter;
-			labelStyle.normal.textColor = Color.white;
-			labelStyle.fontStyle = FontStyle.Bold;
-		}
-		labelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(unit * 0.028f));
-		smallStyle = new GUIStyle(labelStyle);
-		smallStyle.fontSize = Mathf.Max(10, Mathf.RoundToInt(unit * 0.020f));
-
-		Color old = GUI.color;
-		// Joystick visual.
-		if (hasJoystick)
-		{
-			float radius = unit * 0.12f;
-			DrawCircleGui(joystickOrigin, radius, new Color(1f, 1f, 1f, 0.18f));
-			DrawCircleGui(joystickKnob, radius * 0.42f, new Color(1f, 1f, 1f, 0.42f));
-		}
-		else
-		{
-			Vector2 p = new Vector2(Screen.width * 0.18f, Screen.height * 0.25f);
-			DrawCircleGui(p, unit * 0.10f, new Color(1f, 1f, 1f, 0.10f));
-		}
-
-		foreach (string b in TouchButtons)
-		{
-			if (!GetButtonRect(b, out float x0, out float y0, out float x1, out float y1)) continue;
-			Rect r = new Rect(x0 * Screen.width, (1f - y1) * Screen.height, (x1 - x0) * Screen.width, (y1 - y0) * Screen.height);
-			bool pressed = false;
-			foreach (int id in buttonTouches)
-			{
-				if (touchAction.TryGetValue(id, out string act) && act == b) { pressed = true; break; }
-			}
-			if (b == "Pause") r = new Rect(x0 * Screen.width, (1f - y1) * Screen.height, Mathf.Max(90f, (x1 - x0) * Screen.width), Mathf.Max(42f, (y1 - y0) * Screen.height));
-			GUI.color = pressed ? new Color(0.4f, 0.8f, 1f, 0.55f) : new Color(0.1f, 0.1f, 0.1f, 0.35f);
-			GUI.DrawTexture(r, white);
-			GUI.color = old;
-			string label = b == "UseItem" ? "USE" : b == "Interact" ? "GRAB" : b == "DropItem" ? "DROP" : b == "Next" ? "ITEM" : b.ToUpperInvariant();
-			GUI.Label(r, label, b == "Pause" ? smallStyle : labelStyle);
-		}
-		if (runToggle)
-		{
-			Rect r = new Rect(Screen.width * 0.62f, Screen.height * 0.50f, Screen.width * 0.16f, Screen.height * 0.04f);
-			GUI.Label(r, "RUN ON", smallStyle);
-		}
-		GUI.color = old;
-	}
-
-	private void DrawCircleGui(Vector2 screenPos, float radius, Color color)
-	{
-		Vector2 gui = new Vector2(screenPos.x, Screen.height - screenPos.y);
-		Color old = GUI.color;
-		GUI.color = color;
-		// Simple filled square approximations with rounded corners via stacked rects.
-		GUI.DrawTexture(new Rect(gui.x - radius, gui.y - radius * 0.7f, radius * 2f, radius * 1.4f), white);
-		GUI.DrawTexture(new Rect(gui.x - radius * 0.7f, gui.y - radius, radius * 1.4f, radius * 2f), white);
-		GUI.color = old;
 	}
 }

@@ -86,6 +86,7 @@ public class PlayerScript : MonoBehaviour
 		CurrentrunSpeed = runSpeed;
 		CurrentslowSpeed = slowSpeed;
 		gameOver = false;
+		CanJump = true;
 		pitch = 0f;
 		verticalVelocity = 0f;
 		Time.timeScale = 1f;
@@ -253,9 +254,12 @@ public class PlayerScript : MonoBehaviour
 
 	public void FadeOut(bool In)
 	{
+		// The exported FadeHandler Animator animates a black RawImage to
+		// full opacity and has no matching "Fade" parameter; the Android
+		// port keeps the overlay disabled so the scene stays visible.
 		if (FadeHandler != null)
 		{
-			FadeHandler.SetBool("Fade", In);
+			FadeHandler.enabled = false;
 		}
 	}
 

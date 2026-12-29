@@ -188,7 +188,9 @@ public class GameControllerScript : MonoBehaviour
 			Transform handT = null;
 			if (hand != null) handT = hand.transform;
 			player.stamina = player.maxStamina;
+			player.CanJump = true;
 		}
+		FixFadeOverlay();
 		if (LappingMenu != null) LappingMenu.SetActive(false);
 		if (pauseMenu != null) pauseMenu.SetActive(false);
 		if (warning != null) warning.SetActive(false);
@@ -221,6 +223,7 @@ public class GameControllerScript : MonoBehaviour
 			if (audioDevice == null) audioDevice = schoolMusic;
 			AudioListener.pause = false;
 		}
+		StartSchoolMusic();
 		UpdateNotebookCount();
 		UpdateLapCount();
 		UpdateItemSelection();
@@ -317,6 +320,7 @@ public class GameControllerScript : MonoBehaviour
 		SetPortals(false);
 		UpdateNotebookCount();
 		UpdateLapCount();
+		UpdateLapMusic();
 		PlayClip(aud_AllNotebooks, 0.7f);
 		if (player != null)
 		{
@@ -915,6 +919,70 @@ public class GameControllerScript : MonoBehaviour
 			}
 			hintStyle.fontSize = Mathf.Max(14, Mathf.RoundToInt(Screen.height * 0.032f));
 			GUI.Label(new Rect(0f, Screen.height * 0.02f, Screen.width, Screen.height * 0.08f), "EXITS OPEN - ESCAPE THE SCHOOL!", hintStyle);
+		}
+	}
+
+	private void FixFadeOverlay()
+	{
+		RawImage fade = null;
+		if (player != null && player.FadeHandler != null)
+		{
+			player.FadeHandler.enabled = false;
+			fade = player.FadeHandler.GetComponent<RawImage>();
+		}
+		if (fade == null)
+		{
+			GameObject fgo = GameObject.Find("FadeHandler");
+			if (fgo != null)
+			{
+				Animator anim = fgo.GetComponent<Animator>();
+				if (anim != null) anim.enabled = false;
+				fade = fgo.GetComponent<RawImage>();
+			}
+		}
+		if (fade != null)
+		{
+			Color c = fade.color;
+			c.a = 0f;
+			fade.color = c;
+			fade.raycastTarget = false;
+			fade.enabled = false;
+		}
+	}
+
+	private AudioClip LapMusicClip()
+	{
+		if (aud_LapMusics == null || aud_LapMusics.Length == 0) return null;
+		int idx = Mathf.Clamp(Lap, 0, aud_LapMusics.Length - 1);
+		return aud_LapMusics[idx];
+	}
+
+	private void StartSchoolMusic()
+	{
+		if (schoolMusic == null) return;
+		AudioClip clip = LapMusicClip();
+		if (clip != null) schoolMusic.clip = clip;
+		if (schoolMusic.clip == null) return;
+		if (!schoolMusic.gameObject.activeSelf) schoolMusic.gameObject.SetActive(true);
+		schoolMusic.loop = true;
+		schoolMusic.mute = false;
+		if (schoolMusic.volume <= 0.001f) schoolMusic.volume = 0.7f;
+		schoolMusic.Play();
+	}
+
+	private void UpdateLapMusic()
+	{
+		if (schoolMusic == null) return;
+		AudioClip clip = LapMusicClip();
+		if (clip != null && schoolMusic.clip != clip)
+		{
+			schoolMusic.clip = clip;
+			schoolMusic.loop = true;
+			schoolMusic.Play();
+		}
+		else if (!schoolMusic.isPlaying)
+		{
+			schoolMusic.Play();
 		}
 	}
 

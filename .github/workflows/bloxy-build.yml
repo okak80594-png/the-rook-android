@@ -1,5 +1,8 @@
 name: Build BloxyB Lapping School Android APK
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -118,5 +121,5 @@ jobs:
           if [ -n "$APK" ]; then
             cp "$APK" /tmp/BloxyB.apk
             ls -lh /tmp/BloxyB.apk
-            gh release upload bloxy /tmp/BloxyB.apk --repo "$GITHUB_REPOSITORY" --clobber || true
+            gh release upload bloxy /tmp/BloxyB.apk --repo "$GITHUB_REPOSITORY" --clobber
           fi
