@@ -26,6 +26,7 @@ public class CameraScript : MonoBehaviour
 	private float tergBobAmount;
 	private float timer;
 	private float pitch;
+	private float lookBehindAngle;
 	private Vector3 baseLocalPos;
 	private bool baseCaptured;
 
@@ -69,7 +70,11 @@ public class CameraScript : MonoBehaviour
 			baseLocalPos = transform.localPosition;
 			baseCaptured = true;
 		}
-		transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+		float targetYaw = 0f;
+		BloxyInputManager bim = BloxyInputManager.Instance;
+		if (bim != null && bim.GetAction("LookBehind")) targetYaw = 180f;
+		lookBehindAngle = Mathf.MoveTowardsAngle(lookBehindAngle, targetYaw, 1080f * Time.unscaledDeltaTime);
+		transform.localRotation = Quaternion.Euler(pitch, lookBehindAngle, 0f);
 
 		float speed = 0f;
 		if (ps.cc != null)
