@@ -40,6 +40,13 @@ public sealed class Colon5MobileControls : MonoBehaviour
 	private readonly HashSet<int> activeTouches = new HashSet<int>();
 	private readonly List<int> staleTouches = new List<int>();
 	private readonly HashSet<int> slotTouches = new HashSet<int>();
+	private readonly Dictionary<int, TouchButton> buttonTouches = new Dictionary<int, TouchButton>();
+	private readonly List<int> staleButtonTouches = new List<int>();
+	private bool directRun;
+	private bool directInteract;
+	private bool directUse;
+	private bool directPause;
+	private bool directLook;
 
 	private static Sprite roundedSprite;
 	private Font uiFont;
@@ -411,6 +418,17 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		{
 			trackPad = panelT.GetComponentInChildren<TouchTrackPad>(true);
 		}
+		if (trackPad != null)
+		{
+			RectTransform trackRect = trackPad.transform as RectTransform;
+			if (trackRect != null)
+			{
+				trackRect.anchorMin = Vector2.zero;
+				trackRect.anchorMax = Vector2.one;
+				trackRect.anchoredPosition = Vector2.zero;
+				trackRect.sizeDelta = Vector2.zero;
+			}
+		}
 
 		interactTb = GetButton(panelT, "Interact");
 		useTb = GetButton(panelT, "Use");
@@ -418,6 +436,12 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		lookBehindTb = GetButton(panelT, "Look Behind");
 		if (lookBehindTb == null) lookBehindTb = GetButton(panelT, "LookBehind");
 		pauseTb = GetButton(panelT, "Pause");
+
+		ConfigureStaticButton(interactTb);
+		ConfigureStaticButton(useTb);
+		ConfigureStaticButton(runTb);
+		ConfigureStaticButton(lookBehindTb);
+		ConfigureStaticButton(pauseTb);
 
 		// Keep the native HUD item slots 1..5 unobstructed: move Pause above Use.
 		if (pauseTb != null)
@@ -431,6 +455,24 @@ public sealed class Colon5MobileControls : MonoBehaviour
 				prt.anchoredPosition = new Vector2(-68.8f, 225f);
 			}
 		}
+		if (interactTb != null) interactTb.InvalidateHierarchy();
+		if (useTb != null) useTb.InvalidateHierarchy();
+		if (runTb != null) runTb.InvalidateHierarchy();
+		if (lookBehindTb != null) lookBehindTb.InvalidateHierarchy();
+		if (pauseTb != null) pauseTb.InvalidateHierarchy();
+		if (panel != null) panel.InvalidateHierarchy();
+	}
+
+	private static void ConfigureStaticButton(TouchButton tb)
+	{
+		if (tb == null) return;
+		tb.centerOnDirectTouch = false;
+		tb.centerOnIndirectTouch = false;
+		tb.centerWhenFollowing = false;
+		tb.stickyMode = false;
+		tb.returnToStartingPosition = false;
+		tb.fadeOutWhenReleased = false;
+		tb.startFadedOut = false;
 	}
 
 	private static T FindControl<T>(Transform root, string path) where T : Component
@@ -502,6 +544,12 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		}
 		activeTouches.Clear();
 		slotTouches.Clear();
+		buttonTouches.Clear();
+		directRun = false;
+		directInteract = false;
+		directUse = false;
+		directPause = false;
+		directLook = false;
 	}
 
 	private void ResetGameplayState()
@@ -512,6 +560,11 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		Colon5MobileInput.SetAction("Space", false);
 		Colon5MobileInput.SetAction("Pause", false);
 		Colon5MobileInput.SetMove(Vector2.zero);
+		directRun = false;
+		directInteract = false;
+		directUse = false;
+		directPause = false;
+		directLook = false;
 	}
 
 	private void SetMode(bool wantGameplay, bool wantKeypad)
@@ -587,8 +640,9 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		if (wantGameplay)
 		{
 			ReleaseMenuTouch();
-			PublishGameplayInput();
 			FeedTouches();
+			UpdateDirectButtons();
+			PublishGameplayInput();
 		}
 		else
 		{
@@ -619,7 +673,7 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		{
 			return;
 		}
-		Vector2 move = joystick != null ? joystick.GetVector() : Vector2.zero;
+		Vector2 move = joystick != null ? joystick.GetVector() : new Vector2(CF2Input.GetAxis("Strafe"), CF2Input.GetAxis("Forward"));
 		if (move.sqrMagnitude > 1f)
 		{
 			move.Normalize();
@@ -632,11 +686,107 @@ public sealed class Colon5MobileControls : MonoBehaviour
 			Colon5MobileInput.AddLook(swipe.x, swipe.y);
 		}
 
-		Colon5MobileInput.SetAction("Interact", interactTb != null && interactTb.Pressed());
-		Colon5MobileInput.SetAction("Use", useTb != null && useTb.Pressed());
-		Colon5MobileInput.SetAction("Run", runTb != null && runTb.Toggled());
-		Colon5MobileInput.SetAction("Space", lookBehindTb != null && lookBehindTb.Pressed());
-		Colon5MobileInput.SetAction("Pause", pauseTb != null && pauseTb.Pressed());
+		Colon5MobileInput.SetAction("Interact", directInteract || (interactTb != null && interactTb.Pressed()));
+		Colon5MobileInput.SetAction("Use", directUse || (useTb != null && useTb.Pressed()));
+		Colon5MobileInput.SetAction("Run", directRun || (runTb != null && runTb.Toggled()));
+		Colon5MobileInput.SetAction("Space", directLook || (lookBehindTb != null && lookBehindTb.Pressed()));
+		Colon5MobileInput.SetAction("Pause", directPause || (pauseTb != null && pauseTb.Pressed()));
+	}
+
+	private static bool TouchInButton(TouchButton tb, Vector2 pos)
+	{
+		if (tb == null) return false;
+		RectTransform rt = tb.transform as RectTransform;
+		if (rt == null || !rt.gameObject.activeInHierarchy) return false;
+		Canvas c = tb.GetComponentInParent<Canvas>();
+		Camera cam = (c != null && c.renderMode != RenderMode.ScreenSpaceOverlay) ? c.worldCamera : null;
+		return RectTransformUtility.RectangleContainsScreenPoint(rt, pos, cam);
+	}
+
+	private static bool TouchIdAlive(int id, int tc)
+	{
+		for (int i = 0; i < tc; i++)
+		{
+			Touch t = Input.GetTouch(i);
+			if (t.fingerId == id && t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Direct hit-test fallback so buttons work even if CF2's touch hi-test
+	// gives a touch to the full-screen look pad first.
+	private void UpdateDirectButtons()
+	{
+		directInteract = false;
+		directUse = false;
+		directPause = false;
+		directLook = false;
+		if (rigGo == null || !rigGo.activeSelf)
+		{
+			buttonTouches.Clear();
+			directRun = false;
+			return;
+		}
+		int tc = Input.touchCount;
+		for (int i = 0; i < tc; i++)
+		{
+			Touch t = Input.GetTouch(i);
+			int id = t.fingerId;
+			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+			{
+				buttonTouches.Remove(id);
+				continue;
+			}
+			TouchButton owned;
+			if (buttonTouches.TryGetValue(id, out owned))
+			{
+				if (owned == null)
+				{
+					buttonTouches.Remove(id);
+					continue;
+				}
+				if (owned == interactTb) directInteract = true;
+				else if (owned == useTb) directUse = true;
+				else if (owned == pauseTb) directPause = true;
+				else if (owned == lookBehindTb) directLook = true;
+				continue;
+			}
+			if (t.phase != TouchPhase.Began) continue;
+			if (slotTouches.Contains(id)) continue;
+			TouchButton hit = null;
+			if (TouchInButton(runTb, t.position)) hit = runTb;
+			else if (TouchInButton(useTb, t.position)) hit = useTb;
+			else if (TouchInButton(interactTb, t.position)) hit = interactTb;
+			else if (TouchInButton(pauseTb, t.position)) hit = pauseTb;
+			else if (TouchInButton(lookBehindTb, t.position)) hit = lookBehindTb;
+			if (hit != null)
+			{
+				buttonTouches[id] = hit;
+				if (hit == runTb) directRun = !directRun;
+				else if (hit == interactTb) directInteract = true;
+				else if (hit == useTb) directUse = true;
+				else if (hit == pauseTb) directPause = true;
+				else if (hit == lookBehindTb) directLook = true;
+			}
+		}
+		if (buttonTouches.Count > 0)
+		{
+			staleButtonTouches.Clear();
+			foreach (KeyValuePair<int, TouchButton> kv in buttonTouches)
+			{
+				if (!TouchIdAlive(kv.Key, tc))
+				{
+					staleButtonTouches.Add(kv.Key);
+				}
+			}
+			for (int i = 0; i < staleButtonTouches.Count; i++)
+			{
+				buttonTouches.Remove(staleButtonTouches[i]);
+			}
+		}
 	}
 
 	private void FeedTouches()
