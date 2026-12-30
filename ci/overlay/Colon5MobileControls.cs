@@ -1,48 +1,19 @@
 using System.Collections.Generic;
+using ControlFreak2;
+using ControlFreak2.Internal;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Runtime-created touch overlay for the COLON FIVE Android port:
-//  - dynamic left-side joystick (360 degrees)
-//  - right-side drag look
-//  - ACT / USE / RUN / LOOK hold buttons + Pause
-//  - 5 item slot buttons (top centre)
-//  - numeric keypad for the math minigame (when MathGameScript is active)
-// Native uGUI menus keep working through EventSystem/StandaloneInputModule.
+// Runtime touch overlay for the COLON FIVE Android port:
+//  - Control Freak 2 rig (CF2-Rig prefab) for gameplay controls
+//  - native HUD item slots 1..5 as invisible touch zones
+//  - numeric keypad for the math minigame
+//  - native uGUI menus through the in-game cursor controller
 [DefaultExecutionOrder(-10000)]
 public sealed class Colon5MobileControls : MonoBehaviour
 {
 	private const float RefHeight = 720f;
-	private const float JoyRadius = 72f;
-	private const float JoyZoneFraction = 0.40f;
-
-	private enum TouchKind
-	{
-		Joy,
-		Look,
-		Button,
-		Slot,
-		Pause
-	}
-
-	private sealed class TouchInfo
-	{
-		public TouchKind kind;
-		public string action;
-		public int slot;
-		public Vector2 start;
-		public Vector2 last;
-	}
-
-	private sealed class UiButton
-	{
-		public RectTransform rect;
-		public Image bg;
-		public Text label;
-		public string action;
-		public int slot;
-		public bool isPause;
-	}
 
 	private sealed class KeyData
 	{
@@ -54,36 +25,33 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		public Color idle;
 	}
 
-	private static Sprite circleSprite;
-	private static Sprite ringSprite;
+	private GameObject rigGo;
+	private InputRig rig;
+	private TouchControlPanel panel;
+	private TouchJoystick joystick;
+	private TouchTrackPad trackPad;
+	private TouchButton interactTb;
+	private TouchButton runTb;
+	private TouchButton lookBehindTb;
+	private TouchButton pauseTb;
+	private TouchButton useTb;
+	private bool rigReady;
+	private int lastSceneHandle = -999999;
+	private readonly HashSet<int> activeTouches = new HashSet<int>();
+	private readonly List<int> staleTouches = new List<int>();
+	private readonly HashSet<int> slotTouches = new HashSet<int>();
+
 	private static Sprite roundedSprite;
-
 	private Font uiFont;
-	private GameObject gameplayCanvasGo;
 	private GameObject keypadCanvasGo;
-	private RectTransform gameplayRoot;
 	private RectTransform keypadRoot;
-
-	private RectTransform joyHintRect;
-	private RectTransform joyBaseRect;
-	private RectTransform joyKnobRect;
-	private Image joyHintImg;
-	private Image joyBaseImg;
-	private Image joyKnobImg;
-	private Vector2 joyOrigin = new Vector2(190f, 175f);
-	private bool joyActive;
-	private Vector2 joyVector;
-	private int menuFingerId = -1;
-
 	private Text previewText;
-
-	private readonly List<UiButton> buttons = new List<UiButton>();
 	private readonly List<KeyData> keypadKeys = new List<KeyData>();
-	private readonly Dictionary<int, TouchInfo> gameplayTouches = new Dictionary<int, TouchInfo>();
 	private readonly Dictionary<int, KeyData> keypadTouches = new Dictionary<int, KeyData>();
 	private readonly HashSet<int> activeIds = new HashSet<int>();
 	private readonly List<int> staleIds = new List<int>();
 
+	private int menuFingerId = -1;
 	private GameControllerScript gc;
 	private PlayerScript player;
 	private MathGameScript math;
@@ -91,20 +59,20 @@ public sealed class Colon5MobileControls : MonoBehaviour
 	private float nextMathPoll;
 	private bool bootstrapped;
 
-	private static readonly Color CircleIdle = new Color(1f, 1f, 1f, 0.20f);
-	private static readonly Color CircleActive = new Color(1f, 0.72f, 0.25f, 0.62f);
-	private static readonly Color SlotIdle = new Color(0.06f, 0.07f, 0.10f, 0.50f);
-	private static readonly Color SlotEmpty = new Color(0.06f, 0.07f, 0.10f, 0.26f);
-	private static readonly Color SlotSelected = new Color(0.84f, 0.16f, 0.16f, 0.88f);
-
 	private void Awake()
 	{
-		BuildUi();
+		BuildKeypad();
+		BuildRig();
+		if (rigGo != null)
+		{
+			rigGo.SetActive(false);
+		}
+		bootstrapped = true;
 	}
 
 	private void OnDisable()
 	{
-		Colon5MobileInput.ClearAll();
+		Suspend();
 	}
 
 	private void OnApplicationPause(bool paused)
@@ -126,75 +94,13 @@ public sealed class Colon5MobileControls : MonoBehaviour
 	private void Suspend()
 	{
 		ReleaseMenuTouch();
-		ReleaseAllGameplay();
 		ReleaseAllKeypad();
+		ReleaseTouches();
+		ResetGameplayState();
 		Colon5MobileInput.ClearAll();
 	}
 
 	// ------------------------------------------------------------------ sprites
-	private static Sprite GetCircle()
-	{
-		if (circleSprite != null) return circleSprite;
-		int n = 96;
-		Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-		tex.name = "Colon5Circle";
-		tex.wrapMode = TextureWrapMode.Clamp;
-		tex.filterMode = FilterMode.Bilinear;
-		tex.hideFlags = HideFlags.HideAndDontSave;
-		Color32[] px = new Color32[n * n];
-		float c = n * 0.5f;
-		float r = c - 1.5f;
-		for (int y = 0; y < n; y++)
-		{
-			for (int x = 0; x < n; x++)
-			{
-				float dx = x + 0.5f - c;
-				float dy = y + 0.5f - c;
-				float d = Mathf.Sqrt(dx * dx + dy * dy);
-				float a = Mathf.Clamp01(r - d + 0.5f);
-				px[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
-			}
-		}
-		tex.SetPixels32(px);
-		tex.Apply();
-		circleSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
-		circleSprite.name = "Colon5CircleSprite";
-		return circleSprite;
-	}
-
-	private static Sprite GetRing()
-	{
-		if (ringSprite != null) return ringSprite;
-		int n = 96;
-		Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-		tex.name = "Colon5Ring";
-		tex.wrapMode = TextureWrapMode.Clamp;
-		tex.filterMode = FilterMode.Bilinear;
-		tex.hideFlags = HideFlags.HideAndDontSave;
-		Color32[] px = new Color32[n * n];
-		float c = n * 0.5f;
-		float rOut = c - 1.5f;
-		float rIn = rOut - 6.5f;
-		for (int y = 0; y < n; y++)
-		{
-			for (int x = 0; x < n; x++)
-			{
-				float dx = x + 0.5f - c;
-				float dy = y + 0.5f - c;
-				float d = Mathf.Sqrt(dx * dx + dy * dy);
-				float outer = Mathf.Clamp01(rOut - d + 0.5f);
-				float inner = Mathf.Clamp01(rIn - d + 0.5f);
-				float a = Mathf.Clamp01(outer - inner);
-				px[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
-			}
-		}
-		tex.SetPixels32(px);
-		tex.Apply();
-		ringSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
-		ringSprite.name = "Colon5RingSprite";
-		return ringSprite;
-	}
-
 	private static Sprite GetRounded()
 	{
 		if (roundedSprite != null) return roundedSprite;
@@ -259,7 +165,7 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		return f;
 	}
 
-	// ------------------------------------------------------------------ ui builders
+	// ------------------------------------------------------------------ keypad ui
 	private GameObject MakeCanvas(string name, int order, bool raycaster)
 	{
 		GameObject go = new GameObject(name, typeof(RectTransform));
@@ -335,66 +241,9 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		return txt;
 	}
 
-	private UiButton AddCircleButton(string label, string action, Vector2 pos, float size, int fontSize)
-	{
-		RectTransform rt = MakeImage(gameplayRoot, "Btn_" + label, GetCircle(), CircleIdle, new Vector2(1f, 0f), new Vector2(0.5f, 0.5f), pos, new Vector2(size, size), false);
-		MakeLabel(rt, "Label", label, fontSize, Color.white, true, TextAnchor.MiddleCenter);
-		UiButton b = new UiButton();
-		b.rect = rt;
-		b.bg = rt.GetComponent<Image>();
-		b.action = action;
-		b.slot = -1;
-		buttons.Add(b);
-		return b;
-	}
-
-	private void AddSlotButton(int index)
-	{
-		RectTransform rt = MakeImage(gameplayRoot, "Slot_" + (index + 1), GetRounded(), SlotIdle, new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2((index - 2) * 78f, -44f), new Vector2(70f, 60f), false);
-		MakeLabel(rt, "Label", (index + 1).ToString(), 26, Color.white, true, TextAnchor.MiddleCenter);
-		UiButton b = new UiButton();
-		b.rect = rt;
-		b.bg = rt.GetComponent<Image>();
-		b.slot = index;
-		buttons.Add(b);
-	}
-
-	private void BuildUi()
+	private void BuildKeypad()
 	{
 		uiFont = LoadFont();
-
-		// ------------------------------------------------ gameplay overlay
-		gameplayCanvasGo = MakeCanvas("Colon5GameplayCanvas", 1000, false);
-		gameplayRoot = gameplayCanvasGo.GetComponent<RectTransform>();
-
-		joyHintRect = MakeImage(gameplayRoot, "JoyHint", GetRing(), new Color(1f, 1f, 1f, 0.30f), Vector2.zero, new Vector2(0.5f, 0.5f), joyOrigin, new Vector2(150f, 150f), false);
-		joyHintImg = joyHintRect.GetComponent<Image>();
-		joyBaseRect = MakeImage(gameplayRoot, "JoyBase", GetRing(), new Color(1f, 1f, 1f, 0.65f), Vector2.zero, new Vector2(0.5f, 0.5f), joyOrigin, new Vector2(190f, 190f), false);
-		joyBaseImg = joyBaseRect.GetComponent<Image>();
-		joyKnobRect = MakeImage(gameplayRoot, "JoyKnob", GetCircle(), new Color(1f, 0.84f, 0.45f, 0.72f), Vector2.zero, new Vector2(0.5f, 0.5f), joyOrigin, new Vector2(86f, 86f), false);
-		joyKnobImg = joyKnobRect.GetComponent<Image>();
-
-		AddCircleButton("ACT", "Interact", new Vector2(-125f, 128f), 128f, 30);
-		AddCircleButton("USE", "Use", new Vector2(-256f, 104f), 106f, 24);
-		AddCircleButton("RUN", "Run", new Vector2(-125f, 262f), 102f, 24);
-		AddCircleButton("LOOK", "Space", new Vector2(-256f, 230f), 102f, 22);
-
-		RectTransform pauseRt = MakeImage(gameplayRoot, "Btn_Pause", GetRounded(), new Color(1f, 1f, 1f, 0.24f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(-62f, -44f), new Vector2(88f, 58f), false);
-		MakeLabel(pauseRt, "Label", "II", 26, Color.white, true, TextAnchor.MiddleCenter);
-		UiButton pauseBtn = new UiButton();
-		pauseBtn.rect = pauseRt;
-		pauseBtn.bg = pauseRt.GetComponent<Image>();
-		pauseBtn.isPause = true;
-		pauseBtn.slot = -1;
-		buttons.Add(pauseBtn);
-
-		for (int i = 0; i < 5; i++)
-		{
-			AddSlotButton(i);
-		}
-		gameplayCanvasGo.SetActive(false);
-
-		// ------------------------------------------------ math keypad overlay
 		keypadCanvasGo = MakeCanvas("Colon5KeypadCanvas", 1100, true);
 		keypadRoot = keypadCanvasGo.GetComponent<RectTransform>();
 
@@ -407,7 +256,6 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		RectTransform previewBg = MakeImage(keypadRoot, "PreviewBg", GetRounded(), new Color(0.05f, 0.07f, 0.12f, 0.92f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -72f), new Vector2(520f, 78f), false);
 		previewText = MakeLabel(previewBg, "PreviewText", "0", 44, Color.white, true, TextAnchor.MiddleCenter);
 
-		// Bottom row first: 7 8 9 / 4 5 6 / 1 2 3 / CLR 0 OK
 		string[] labels = new string[]
 		{
 			"CLR", "0", "OK",
@@ -453,20 +301,159 @@ public sealed class Colon5MobileControls : MonoBehaviour
 			keypadKeys.Add(kd);
 		}
 		keypadCanvasGo.SetActive(false);
-		bootstrapped = true;
+	}
+
+	// ------------------------------------------------------------------ CF2 rig
+	private void BuildRig()
+	{
+		if (rigReady)
+		{
+			return;
+		}
+		rigReady = true;
+
+		GameObject prefab = Resources.Load<GameObject>("CF2-Rig");
+		if (prefab == null)
+		{
+			Debug.LogError("[Colon5-Mobile] Resources/CF2-Rig.prefab missing");
+			return;
+		}
+
+		rigGo = Instantiate(prefab, transform);
+		rigGo.name = "CF2-Rig";
+		rigGo.transform.localPosition = Vector3.zero;
+		rigGo.transform.localRotation = Quaternion.identity;
+		rigGo.transform.localScale = Vector3.one;
+
+		Transform canvasT = rigGo.transform.Find("CF2-Canvas");
+		if (canvasT != null)
+		{
+			GraphicRaycaster cf2Raycaster = canvasT.GetComponent<GraphicRaycaster>();
+			if (cf2Raycaster != null)
+			{
+				cf2Raycaster.enabled = false;
+			}
+			Graphic[] cf2Graphics = canvasT.GetComponentsInChildren<Graphic>(true);
+			for (int i = 0; i < cf2Graphics.Length; i++)
+			{
+				if (cf2Graphics[i] != null)
+				{
+					cf2Graphics[i].raycastTarget = false;
+				}
+			}
+		}
+
+		Transform panelT = rigGo.transform.Find("CF2-Canvas/CF2-Panel");
+		if (panelT == null)
+		{
+			Debug.LogError("[Colon5-Mobile] CF2-Panel missing");
+			return;
+		}
+		panel = panelT.GetComponent<TouchControlPanel>();
+		if (panel != null)
+		{
+			panel.InvalidateHierarchy();
+		}
+		rig = rigGo.GetComponent<InputRig>();
+		if (rig == null)
+		{
+			rig = rigGo.GetComponentInParent<InputRig>();
+		}
+		TouchControlPanelUnityUiAddOn addon = panelT.GetComponent<TouchControlPanelUnityUiAddOn>();
+		if (addon != null)
+		{
+			addon.enabled = false;
+		}
+
+		joystick = FindControl<TouchJoystick>(panelT, "Joystick-Region/Joystick");
+		if (joystick == null)
+		{
+			joystick = panelT.GetComponentInChildren<TouchJoystick>(true);
+		}
+		if (joystick != null)
+		{
+			JoystickConfig cfg = joystick.config;
+			if (cfg == null)
+			{
+				cfg = new JoystickConfig();
+				joystick.config = cfg;
+			}
+			cfg.stickMode = JoystickConfig.StickMode.Analog;
+			cfg.clampMode = JoystickConfig.ClampMode.Circle;
+			cfg.perAxisDeadzones = false;
+			cfg.angularMagnet = 0f;
+			cfg.blockX = false;
+			cfg.blockY = false;
+			JoystickState jstate = joystick.GetState();
+			if (jstate != null)
+			{
+				jstate.SetConfig(cfg);
+				if (jstate.config != null)
+				{
+					jstate.config.stickMode = JoystickConfig.StickMode.Analog;
+					jstate.config.clampMode = JoystickConfig.ClampMode.Circle;
+					jstate.config.perAxisDeadzones = false;
+					jstate.config.angularMagnet = 0f;
+					jstate.config.blockX = false;
+					jstate.config.blockY = false;
+				}
+			}
+		}
+		if (rig != null)
+		{
+			InputRig.AxisConfig strafeAxis = rig.GetAxisConfig("Strafe");
+			if (strafeAxis != null) strafeAxis.snap = false;
+			InputRig.AxisConfig forwardAxis = rig.GetAxisConfig("Forward");
+			if (forwardAxis != null) forwardAxis.snap = false;
+		}
+		trackPad = FindControl<TouchTrackPad>(panelT, "Mouse");
+		if (trackPad == null)
+		{
+			trackPad = panelT.GetComponentInChildren<TouchTrackPad>(true);
+		}
+
+		interactTb = GetButton(panelT, "Interact");
+		useTb = GetButton(panelT, "Use");
+		runTb = GetButton(panelT, "Run");
+		lookBehindTb = GetButton(panelT, "Look Behind");
+		if (lookBehindTb == null) lookBehindTb = GetButton(panelT, "LookBehind");
+		pauseTb = GetButton(panelT, "Pause");
+
+		// Keep the native HUD item slots 1..5 unobstructed: move Pause above Use.
+		if (pauseTb != null)
+		{
+			RectTransform prt = pauseTb.transform as RectTransform;
+			if (prt != null)
+			{
+				prt.anchorMin = new Vector2(1f, 0f);
+				prt.anchorMax = new Vector2(1f, 0f);
+				prt.pivot = new Vector2(0.5f, 0.5f);
+				prt.anchoredPosition = new Vector2(-68.8f, 225f);
+			}
+		}
+	}
+
+	private static T FindControl<T>(Transform root, string path) where T : Component
+	{
+		if (root == null)
+		{
+			return null;
+		}
+		Transform t = root.Find(path);
+		return t != null ? t.GetComponent<T>() : null;
+	}
+
+	private static TouchButton GetButton(Transform root, string name)
+	{
+		if (root == null)
+		{
+			return null;
+		}
+		Transform t = root.Find(name);
+		return t != null ? t.GetComponent<TouchButton>() : null;
 	}
 
 	// ------------------------------------------------------------------ helpers
-	private float CanvasScale()
-	{
-		return Mathf.Max(0.01f, Screen.height / RefHeight);
-	}
-
-	private Vector2 ToCanvas(Vector2 screenPos)
-	{
-		return screenPos / CanvasScale();
-	}
-
 	private void UpdateRefs()
 	{
 		if (gc == null)
@@ -499,15 +486,44 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		}
 	}
 
+	private void ReleaseTouches()
+	{
+		if (panel != null && activeTouches.Count > 0)
+		{
+			foreach (int id in activeTouches)
+			{
+				TouchControlPanel.SystemTouchEventData d = new TouchControlPanel.SystemTouchEventData();
+				d.id = id;
+				d.pos = Vector2.zero;
+				d.cam = null;
+				d.isMouseEvent = false;
+				panel.OnSystemTouchEnd(d);
+			}
+		}
+		activeTouches.Clear();
+		slotTouches.Clear();
+	}
+
+	private void ResetGameplayState()
+	{
+		Colon5MobileInput.SetAction("Interact", false);
+		Colon5MobileInput.SetAction("Use", false);
+		Colon5MobileInput.SetAction("Run", false);
+		Colon5MobileInput.SetAction("Space", false);
+		Colon5MobileInput.SetAction("Pause", false);
+		Colon5MobileInput.SetMove(Vector2.zero);
+	}
+
 	private void SetMode(bool wantGameplay, bool wantKeypad)
 	{
-		if (gameplayCanvasGo.activeSelf != wantGameplay)
+		if (rigGo != null && rigGo.activeSelf != wantGameplay)
 		{
 			if (!wantGameplay)
 			{
-				ReleaseAllGameplay();
+				ReleaseTouches();
+				ResetGameplayState();
 			}
-			gameplayCanvasGo.SetActive(wantGameplay);
+			rigGo.SetActive(wantGameplay);
 		}
 		if (keypadCanvasGo.activeSelf != wantKeypad)
 		{
@@ -532,7 +548,6 @@ public sealed class Colon5MobileControls : MonoBehaviour
 			Colon5MobileInput.PressAnyKey();
 			Colon5MobileInput.Pulse("Pause");
 		}
-		// Any touch counts as "any key" (warning screen advance, etc.)
 		int tc = Input.touchCount;
 		for (int i = 0; i < tc; i++)
 		{
@@ -541,6 +556,25 @@ public sealed class Colon5MobileControls : MonoBehaviour
 			{
 				Colon5MobileInput.PressAnyKey();
 			}
+		}
+
+		int handle = SceneManager.GetActiveScene().handle;
+		if (handle != lastSceneHandle)
+		{
+			lastSceneHandle = handle;
+			gc = null;
+			player = null;
+			math = null;
+			nextGcPoll = 0f;
+			nextMathPoll = 0f;
+			ReleaseMenuTouch();
+			ReleaseAllKeypad();
+			ReleaseTouches();
+			if (rigGo != null && rigGo.activeSelf)
+			{
+				rigGo.SetActive(false);
+			}
+			Colon5MobileInput.ClearAll();
 		}
 
 		UpdateRefs();
@@ -553,8 +587,8 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		if (wantGameplay)
 		{
 			ReleaseMenuTouch();
-			ProcessGameplayTouches();
-			UpdateButtonVisuals();
+			PublishGameplayInput();
+			FeedTouches();
 		}
 		else
 		{
@@ -576,6 +610,185 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		{
 			KeypadUpdate();
 		}
+	}
+
+	// ------------------------------------------------------------------ CF2 touch feeding
+	private void PublishGameplayInput()
+	{
+		if (rigGo == null || !rigGo.activeSelf || panel == null)
+		{
+			return;
+		}
+		Vector2 move = joystick != null ? joystick.GetVector() : Vector2.zero;
+		if (move.sqrMagnitude > 1f)
+		{
+			move.Normalize();
+		}
+		Colon5MobileInput.SetMove(move);
+
+		Vector2 swipe = trackPad != null ? trackPad.GetSwipeDelta() : Vector2.zero;
+		if (swipe.x != 0f || swipe.y != 0f)
+		{
+			Colon5MobileInput.AddLook(swipe.x, swipe.y);
+		}
+
+		Colon5MobileInput.SetAction("Interact", interactTb != null && interactTb.Pressed());
+		Colon5MobileInput.SetAction("Use", useTb != null && useTb.Pressed());
+		Colon5MobileInput.SetAction("Run", runTb != null && runTb.Toggled());
+		Colon5MobileInput.SetAction("Space", lookBehindTb != null && lookBehindTb.Pressed());
+		Colon5MobileInput.SetAction("Pause", pauseTb != null && pauseTb.Pressed());
+	}
+
+	private void FeedTouches()
+	{
+		if (panel == null || rigGo == null || !rigGo.activeSelf)
+		{
+			return;
+		}
+		int tc = Input.touchCount;
+		for (int i = 0; i < tc; i++)
+		{
+			Touch t = Input.GetTouch(i);
+			int id = t.fingerId;
+
+			if (t.phase == TouchPhase.Began)
+			{
+				int slot = FindSlotAt(t.position);
+				if (slot >= 0)
+				{
+					slotTouches.Add(id);
+					if (gc.item != null && slot < gc.item.Length)
+					{
+						gc.SelectItemSlot(slot);
+					}
+					continue;
+				}
+			}
+			else if (slotTouches.Contains(id))
+			{
+				if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+				{
+					slotTouches.Remove(id);
+				}
+				continue;
+			}
+
+			TouchControlPanel.SystemTouchEventData d = new TouchControlPanel.SystemTouchEventData();
+			d.id = id;
+			d.pos = t.position;
+			d.cam = null;
+			d.isMouseEvent = false;
+
+			if (t.phase == TouchPhase.Began)
+			{
+				activeTouches.Add(id);
+				panel.OnSystemTouchStart(d);
+			}
+			else if (t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary)
+			{
+				if (!activeTouches.Contains(id))
+				{
+					activeTouches.Add(id);
+					panel.OnSystemTouchStart(d);
+				}
+				panel.OnSystemTouchMove(d);
+			}
+			else
+			{
+				if (!activeTouches.Contains(id))
+				{
+					activeTouches.Add(id);
+					panel.OnSystemTouchStart(d);
+				}
+				activeTouches.Remove(id);
+				panel.OnSystemTouchEnd(d);
+			}
+		}
+
+		if (activeTouches.Count > 0)
+		{
+			staleTouches.Clear();
+			foreach (int id in activeTouches)
+			{
+				bool found = false;
+				for (int i = 0; i < tc; i++)
+				{
+					if (Input.GetTouch(i).fingerId == id)
+					{
+						found = true;
+						break;
+					}
+				}
+				if (!found)
+				{
+					staleTouches.Add(id);
+				}
+			}
+			for (int i = 0; i < staleTouches.Count; i++)
+			{
+				int id = staleTouches[i];
+				activeTouches.Remove(id);
+				TouchControlPanel.SystemTouchEventData d = new TouchControlPanel.SystemTouchEventData();
+				d.id = id;
+				d.pos = Vector2.zero;
+				d.cam = null;
+				d.isMouseEvent = false;
+				panel.OnSystemTouchEnd(d);
+			}
+		}
+		if (slotTouches.Count > 0)
+		{
+			staleTouches.Clear();
+			foreach (int id in slotTouches)
+			{
+				bool found = false;
+				for (int i = 0; i < tc; i++)
+				{
+					Touch t = Input.GetTouch(i);
+					if (t.fingerId == id && t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled)
+					{
+						found = true;
+						break;
+					}
+				}
+				if (!found)
+				{
+					staleTouches.Add(id);
+				}
+			}
+			for (int i = 0; i < staleTouches.Count; i++)
+			{
+				slotTouches.Remove(staleTouches[i]);
+			}
+		}
+	}
+
+	private int FindSlotAt(Vector2 screenPos)
+	{
+		if (gc == null || gc.itemSlot == null)
+		{
+			return -1;
+		}
+		for (int i = 0; i < gc.itemSlot.Length; i++)
+		{
+			RawImage slot = gc.itemSlot[i];
+			if (slot == null || !slot.gameObject.activeInHierarchy)
+			{
+				continue;
+			}
+			RectTransform rt = slot.transform as RectTransform;
+			if (rt == null)
+			{
+				continue;
+			}
+			Canvas c = slot.GetComponentInParent<Canvas>();
+			Camera cam = (c != null && c.renderMode != RenderMode.ScreenSpaceOverlay) ? c.worldCamera : null;
+			if (RectTransformUtility.RectangleContainsScreenPoint(rt, screenPos, cam))
+			{
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	// ------------------------------------------------------------------ menu cursor touch handling
@@ -625,226 +838,6 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		if (menuFingerId != -1 && !activeIds.Contains(menuFingerId))
 		{
 			ReleaseMenuTouch();
-		}
-	}
-
-	// ------------------------------------------------------------------ gameplay touch handling
-	private void RefreshJoystickVisuals()
-	{
-		if (joyHintRect == null) return;
-		if (joyActive)
-		{
-			joyHintRect.gameObject.SetActive(false);
-			joyBaseRect.gameObject.SetActive(true);
-			joyKnobRect.gameObject.SetActive(true);
-			joyBaseRect.anchoredPosition = joyOrigin;
-			joyKnobRect.anchoredPosition = joyOrigin + joyVector * JoyRadius;
-		}
-		else
-		{
-			joyHintRect.gameObject.SetActive(true);
-			joyHintRect.anchoredPosition = ToCanvas(new Vector2(190f * CanvasScale(), 175f * CanvasScale()));
-			joyBaseRect.gameObject.SetActive(false);
-			joyKnobRect.gameObject.SetActive(false);
-		}
-	}
-
-	private Vector2 ClampJoyOrigin(Vector2 canvasPos)
-	{
-		float sw = Screen.width / CanvasScale();
-		float sh = RefHeight;
-		float maxX = Mathf.Max(120f, sw * 0.44f);
-		canvasPos.x = Mathf.Clamp(canvasPos.x, 110f, maxX);
-		canvasPos.y = Mathf.Clamp(canvasPos.y, 110f, sh - 110f);
-		return canvasPos;
-	}
-
-	private TouchInfo BeginGameplayTouch(Touch t)
-	{
-		// 1. buttons / slots / pause
-		for (int i = 0; i < buttons.Count; i++)
-		{
-			UiButton b = buttons[i];
-			if (!RectTransformUtility.RectangleContainsScreenPoint(b.rect, t.position, null))
-			{
-				continue;
-			}
-			TouchInfo info = new TouchInfo();
-			if (b.isPause)
-			{
-				Colon5MobileInput.Pulse("Pause");
-				info.kind = TouchKind.Pause;
-				return info;
-			}
-			if (b.slot >= 0)
-			{
-				if (gc != null && gc.item != null && b.slot < gc.item.Length)
-				{
-					gc.SelectItemSlot(b.slot);
-				}
-				info.kind = TouchKind.Slot;
-				info.slot = b.slot;
-				return info;
-			}
-			Colon5MobileInput.SetAction(b.action, true);
-			info.kind = TouchKind.Button;
-			info.action = b.action;
-			return info;
-		}
-
-		TouchInfo ti = new TouchInfo();
-		ti.start = t.position;
-		ti.last = t.position;
-		// 2. dynamic left joystick zone
-		if (!joyActive && t.position.x < Screen.width * JoyZoneFraction)
-		{
-			joyActive = true;
-			joyVector = Vector2.zero;
-			joyOrigin = ClampJoyOrigin(ToCanvas(t.position));
-			ti.kind = TouchKind.Joy;
-			RefreshJoystickVisuals();
-			return ti;
-		}
-		// 3. right side drag look
-		ti.kind = TouchKind.Look;
-		return ti;
-	}
-
-	private void UpdateGameplayTouch(TouchInfo info, Touch t)
-	{
-		if (info.kind == TouchKind.Joy)
-		{
-			Vector2 delta = ToCanvas(t.position) - joyOrigin;
-			if (delta.magnitude > JoyRadius)
-			{
-				delta = delta.normalized * JoyRadius;
-			}
-			joyVector = delta / JoyRadius;
-			joyKnobRect.anchoredPosition = joyOrigin + delta;
-		}
-		else if (info.kind == TouchKind.Look)
-		{
-			float dx = t.position.x - info.last.x;
-			float dy = t.position.y - info.last.y;
-			if (dx != 0f || dy != 0f)
-			{
-				Colon5MobileInput.AddLook(dx, dy);
-				info.last = t.position;
-			}
-		}
-	}
-
-	private void ReleaseGameplayTouch(int fingerId)
-	{
-		TouchInfo info;
-		if (!gameplayTouches.TryGetValue(fingerId, out info))
-		{
-			return;
-		}
-		gameplayTouches.Remove(fingerId);
-		switch (info.kind)
-		{
-		case TouchKind.Button:
-			Colon5MobileInput.SetAction(info.action, false);
-			break;
-		case TouchKind.Joy:
-			joyActive = false;
-			joyVector = Vector2.zero;
-			RefreshJoystickVisuals();
-			break;
-		}
-	}
-
-	private void ReleaseAllGameplay()
-	{
-		if (gameplayTouches.Count > 0)
-		{
-			staleIds.Clear();
-			foreach (KeyValuePair<int, TouchInfo> kv in gameplayTouches)
-			{
-				staleIds.Add(kv.Key);
-			}
-			for (int i = 0; i < staleIds.Count; i++)
-			{
-				ReleaseGameplayTouch(staleIds[i]);
-			}
-			staleIds.Clear();
-		}
-		joyActive = false;
-		joyVector = Vector2.zero;
-		RefreshJoystickVisuals();
-		Colon5MobileInput.SetMove(Vector2.zero);
-	}
-
-	private void ProcessGameplayTouches()
-	{
-		activeIds.Clear();
-		int tc = Input.touchCount;
-		for (int i = 0; i < tc; i++)
-		{
-			Touch t = Input.GetTouch(i);
-			activeIds.Add(t.fingerId);
-			if (t.phase == TouchPhase.Began)
-			{
-				TouchInfo created = BeginGameplayTouch(t);
-				if (created != null)
-				{
-					gameplayTouches[t.fingerId] = created;
-				}
-				continue;
-			}
-			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
-			{
-				ReleaseGameplayTouch(t.fingerId);
-				continue;
-			}
-			TouchInfo info;
-			if (gameplayTouches.TryGetValue(t.fingerId, out info))
-			{
-				UpdateGameplayTouch(info, t);
-			}
-		}
-		if (gameplayTouches.Count > 0)
-		{
-			staleIds.Clear();
-			foreach (KeyValuePair<int, TouchInfo> kv in gameplayTouches)
-			{
-				if (!activeIds.Contains(kv.Key))
-				{
-					staleIds.Add(kv.Key);
-				}
-			}
-			for (int i = 0; i < staleIds.Count; i++)
-			{
-				ReleaseGameplayTouch(staleIds[i]);
-			}
-			staleIds.Clear();
-		}
-		if (!joyActive)
-		{
-			RefreshJoystickVisuals();
-		}
-		Colon5MobileInput.SetMove(joyActive ? joyVector : Vector2.zero);
-	}
-
-	private void UpdateButtonVisuals()
-	{
-		for (int i = 0; i < buttons.Count; i++)
-		{
-			UiButton b = buttons[i];
-			if (b.isPause)
-			{
-				b.bg.color = new Color(1f, 1f, 1f, 0.24f);
-				continue;
-			}
-			if (b.slot >= 0)
-			{
-				bool selected = gc != null && gc.itemSelected == b.slot;
-				bool nonEmpty = gc != null && gc.item != null && b.slot < gc.item.Length && gc.item[b.slot] != 0;
-				b.bg.color = selected ? SlotSelected : (nonEmpty ? SlotIdle : SlotEmpty);
-				continue;
-			}
-			b.bg.color = Colon5MobileInput.ActionHeld(b.action) ? CircleActive : CircleIdle;
 		}
 	}
 
@@ -939,7 +932,6 @@ public sealed class Colon5MobileControls : MonoBehaviour
 			}
 			staleIds.Clear();
 		}
-		// highlight pressed keys
 		ResetKeypadVisuals();
 		if (keypadTouches.Count > 0)
 		{

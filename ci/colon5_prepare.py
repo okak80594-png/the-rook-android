@@ -965,4 +965,42 @@ if os.path.isdir(ov):
             ov_count += 1
 log('overlay scripts copied into Assembly-CSharp:', ov_count)
 
+# ------------------------------------------------ Control Freak 2 rig assets
+ov_assets = os.path.abspath(os.path.join(HERE, '..', 'overlay', 'Assets'))
+cf2_src = os.path.join(ov_assets, 'Plugins', 'Control-Freak-2')
+cf2_dst = os.path.join(ASSETS, 'Plugins', 'Control-Freak-2')
+if os.path.isdir(cf2_src):
+    if os.path.exists(cf2_dst):
+        rm_path(cf2_dst)
+    shutil.copytree(cf2_src, cf2_dst)
+    cf2_cs = sum(1 for r, d, fs in os.walk(cf2_dst) for f in fs if f.endswith('.cs'))
+    log('copied Control Freak 2 plugin -> Assets/Plugins/Control-Freak-2 (%d .cs)' % cf2_cs)
+else:
+    log('WARNING CF2 plugin source missing:', cf2_src)
+
+rig_src_dir = os.path.join(ov_assets, 'Mobile', 'Resources')
+rig_dst_dir = os.path.join(ASSETS, 'Mobile', 'Resources')
+if os.path.isdir(rig_src_dir):
+    os.makedirs(rig_dst_dir, exist_ok=True)
+    rig_copied = 0
+    for f in ('CF2-Rig.prefab', 'CF2-Rig.prefab.meta'):
+        src = os.path.join(rig_src_dir, f)
+        if os.path.isfile(src):
+            shutil.copyfile(src, os.path.join(rig_dst_dir, f))
+            rig_copied += 1
+    log('copied CF2-Rig prefab -> Assets/Mobile/Resources:', rig_copied)
+else:
+    log('WARNING CF2-Rig source missing:', rig_src_dir)
+
+tex_src = os.path.join(ov_assets, 'Mobile', 'Texture2D')
+tex_dst = os.path.join(ASSETS, 'Mobile', 'Texture2D')
+if os.path.isdir(tex_src):
+    if os.path.exists(tex_dst):
+        rm_path(tex_dst)
+    shutil.copytree(tex_src, tex_dst)
+    tex_n = sum(1 for r, d, fs in os.walk(tex_dst) for f in fs if not f.endswith('.meta'))
+    log('copied CF2 textures -> Assets/Mobile/Texture2D (%d files)' % tex_n)
+else:
+    log('WARNING CF2 textures source missing:', tex_src)
+
 log('=== PREPARE DONE ===')
