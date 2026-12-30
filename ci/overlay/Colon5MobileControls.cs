@@ -443,16 +443,16 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		ConfigureStaticButton(lookBehindTb);
 		ConfigureStaticButton(pauseTb);
 
-		// Keep the native HUD item slots 1..5 unobstructed: move Pause above Use.
+		// Keep Pause high on the right edge, clear of the native HUD slots 1..5.
 		if (pauseTb != null)
 		{
 			RectTransform prt = pauseTb.transform as RectTransform;
 			if (prt != null)
 			{
-				prt.anchorMin = new Vector2(1f, 0f);
-				prt.anchorMax = new Vector2(1f, 0f);
+				prt.anchorMin = new Vector2(1f, 1f);
+				prt.anchorMax = new Vector2(1f, 1f);
 				prt.pivot = new Vector2(0.5f, 0.5f);
-				prt.anchoredPosition = new Vector2(-68.8f, 225f);
+				prt.anchoredPosition = new Vector2(-68.8f, -100f);
 			}
 		}
 		if (interactTb != null) interactTb.InvalidateHierarchy();

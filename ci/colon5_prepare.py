@@ -790,6 +790,18 @@ if gcs:
         log('patched GameControllerScript (SelectItemSlot)')
     else:
         log('WARNING GameControllerScript inject failed (class found=%s existing=%s)' % (bool(cls), 'SelectItemSlot(' in gcs))
+
+    # Mobile Use is a single action: do not let the held mouse-button edge and
+    # InputManager's Q edge both fire UseItem (coin -> instantly using BSODA).
+    use_pat = re.compile(
+        r'if \(\((?:Colon5MobileInput|(?:UnityEngine\.)?Input)\.GetMouseButtonDown\(1\) \|\| '
+        r'Singleton<InputManager>\.Instance\.GetActionKey\(InputAction\.UseItem\)\) && Time\.timeScale != 0f\)')
+    gcs, n_use = use_pat.subn('if (Colon5MobileInput.GetMouseButtonDown(1) && Time.timeScale != 0f)', gcs)
+    if n_use:
+        write_text(gcs_path, gcs)
+        log('patched GameControllerScript UseItem single-trigger (%d)' % n_use)
+    else:
+        log('WARNING GameControllerScript UseItem trigger marker missing')
 else:
     log('WARNING GameControllerScript.cs missing')
 
