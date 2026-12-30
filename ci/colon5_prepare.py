@@ -862,20 +862,42 @@ if mgs:
 else:
     log('WARNING MathGameScript.cs missing')
 
-# ------------------------------------------ Android: disable software cursor
+# ------------------------------------------ Android: touch-driven in-game cursor
 igc_path = os.path.join(asm_cs, 'InGameCursorController.cs')
 igc = read_text(igc_path)
 if igc:
-    guard = '''\t\tif (Application.platform == RuntimePlatform.Android)\n\t\t{\n\t\t\treturn;\n\t\t}\n'''
-    gcount = 0
-    for sig in ('private void Start()', 'private void Update()', 'public void InstantiateCursor()'):
-        pat = re.compile(re.escape(sig) + r'(\s*\{)')
-        nigs, n = pat.subn(lambda m: sig + m.group(1) + '\n' + guard, igc, count=1)
-        if n:
-            igc = nigs
-            gcount += 1
+    pointer_old = '''		pointerEventData = new PointerEventData(eventSystem);
+		pointerEventData.position = RectTransformUtility.WorldToScreenPoint(c, savingInGameCursor.transform.position);'''
+    pointer_new = '''		if (Application.platform == RuntimePlatform.Android && Colon5MobileInput.MenuPointerActive)
+		{
+			Vector2 localTouch;
+			RectTransform cursorParent = savingInGameCursor.transform.parent as RectTransform;
+			Canvas cursorCanvas = cursorParent != null ? cursorParent.GetComponent<Canvas>() : null;
+			Camera cursorCamera = (cursorCanvas != null && cursorCanvas.renderMode != RenderMode.ScreenSpaceOverlay) ? cursorCanvas.worldCamera : null;
+			if (cursorParent != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(cursorParent, Colon5MobileInput.MenuPointerScreen, cursorCamera, out localTouch))
+			{
+				position.x = Mathf.Clamp(localTouch.x, minRange.x, maxRange.x);
+				position.y = Mathf.Clamp(localTouch.y, minRange.y, maxRange.y);
+				localPosition.x = Mathf.RoundToInt(position.x);
+				localPosition.y = Mathf.RoundToInt(position.y);
+				savingInGameCursor.transform.localPosition = localPosition;
+			}
+		}
+		pointerEventData = new PointerEventData(eventSystem);
+		if (Application.platform == RuntimePlatform.Android && Colon5MobileInput.MenuPointerActive)
+		{
+			pointerEventData.position = Colon5MobileInput.MenuPointerScreen;
+		}
+		else
+		{
+			pointerEventData.position = RectTransformUtility.WorldToScreenPoint(c, savingInGameCursor.transform.position);
+		}'''
+    if pointer_old in igc:
+        igc = igc.replace(pointer_old, pointer_new, 1)
+        log('patched InGameCursorController (touch pointer, Android enabled)')
+    else:
+        log('WARNING InGameCursorController pointer marker missing')
     write_text(igc_path, igc)
-    log('patched InGameCursorController Android guards:', gcount)
 else:
     log('WARNING InGameCursorController.cs missing')
 

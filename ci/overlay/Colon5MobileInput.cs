@@ -11,6 +11,16 @@ public static class Colon5MobileInput
 	public static float LookDeltaX;
 	public static float LookDeltaY;
 
+	// Touch pointer used by the native in-game cursor controller (menus).
+	public static bool MenuPointerActive;
+	public static Vector2 MenuPointerScreen;
+
+	public static void SetMenuPointer(bool active, Vector2 screenPos)
+	{
+		MenuPointerActive = active;
+		MenuPointerScreen = screenPos;
+	}
+
 	// Multiplier applied to raw pixel deltas. With the default sensitivity of 2
 	// this gives about 0.22 degrees of yaw per dragged pixel.
 	public const float LookPixelGain = 0.11f;
@@ -356,6 +366,8 @@ public static class Colon5MobileInput
 		Move = Vector2.zero;
 		LookDeltaX = 0f;
 		LookDeltaY = 0f;
+		MenuPointerActive = false;
+		MenuPointerScreen = Vector2.zero;
 		anyKey = false;
 		held.Clear();
 		down.Clear();

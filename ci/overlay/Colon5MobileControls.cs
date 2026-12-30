@@ -73,6 +73,7 @@ public sealed class Colon5MobileControls : MonoBehaviour
 	private Vector2 joyOrigin = new Vector2(190f, 175f);
 	private bool joyActive;
 	private Vector2 joyVector;
+	private int menuFingerId = -1;
 
 	private Text previewText;
 
@@ -124,6 +125,7 @@ public sealed class Colon5MobileControls : MonoBehaviour
 
 	private void Suspend()
 	{
+		ReleaseMenuTouch();
 		ReleaseAllGameplay();
 		ReleaseAllKeypad();
 		Colon5MobileInput.ClearAll();
@@ -545,21 +547,84 @@ public sealed class Colon5MobileControls : MonoBehaviour
 		bool inGame = gc != null && player != null;
 		bool wantKeypad = inGame && gc.learningActive && math != null;
 		bool wantGameplay = inGame && !gc.learningActive && !gc.gamePaused && !player.gameOver;
+		bool wantMenu = !wantGameplay && !wantKeypad && !(gc != null && gc.learningActive);
 		SetMode(wantGameplay, wantKeypad);
 
 		if (wantGameplay)
 		{
+			ReleaseMenuTouch();
 			ProcessGameplayTouches();
 			UpdateButtonVisuals();
 		}
-		else if (!wantKeypad && (gc == null || !gc.learningActive))
+		else
 		{
-			Colon5MobileInput.SetMove(Vector2.zero);
+			if (!wantKeypad && (gc == null || !gc.learningActive))
+			{
+				Colon5MobileInput.SetMove(Vector2.zero);
+			}
+			if (wantMenu)
+			{
+				ProcessMenuTouches();
+			}
+			else
+			{
+				ReleaseMenuTouch();
+			}
 		}
 
 		if (wantKeypad)
 		{
 			KeypadUpdate();
+		}
+	}
+
+	// ------------------------------------------------------------------ menu cursor touch handling
+	private void SetMenuPointer(bool active, Vector2 screenPos)
+	{
+		Colon5MobileInput.SetMenuPointer(active, screenPos);
+	}
+
+	private void ReleaseMenuTouch()
+	{
+		if (menuFingerId != -1)
+		{
+			Colon5MobileInput.SetAction("Interact", false);
+		}
+		menuFingerId = -1;
+		SetMenuPointer(false, Vector2.zero);
+	}
+
+	private void ProcessMenuTouches()
+	{
+		activeIds.Clear();
+		int tc = Input.touchCount;
+		for (int i = 0; i < tc; i++)
+		{
+			Touch t = Input.GetTouch(i);
+			activeIds.Add(t.fingerId);
+			if (t.phase == TouchPhase.Began && menuFingerId == -1)
+			{
+				menuFingerId = t.fingerId;
+				SetMenuPointer(true, t.position);
+				Colon5MobileInput.SetAction("Interact", true);
+				continue;
+			}
+			if (t.fingerId != menuFingerId)
+			{
+				continue;
+			}
+			if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+			{
+				ReleaseMenuTouch();
+			}
+			else
+			{
+				SetMenuPointer(true, t.position);
+			}
+		}
+		if (menuFingerId != -1 && !activeIds.Contains(menuFingerId))
+		{
+			ReleaseMenuTouch();
 		}
 	}
 
