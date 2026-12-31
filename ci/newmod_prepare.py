@@ -137,6 +137,10 @@ for n in NEEDED_PKGS:
     dst = os.path.join(OG, name)
     rm_path(dst)
     shutil.copytree(src, dst)
+    # Package test folders need NUnit/TestRunner (not embedded); remove them so
+    # Unity does not try to compile editor test assemblies.
+    for junk in ('Tests', 'Tests.meta'):
+        rm_path(os.path.join(dst, junk))
     pkg_meta[name] = {'dir': dst, 'version': ver}
 log('embedded packages:', ', '.join('%s@%s' % (n, pkg_meta[n]['version']) for n in sorted(pkg_meta)))
 if 'com.unity.textmeshpro' not in pkg_meta or 'com.unity.ugui' not in pkg_meta:
