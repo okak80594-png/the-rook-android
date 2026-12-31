@@ -78,7 +78,7 @@ public static class NewModBuild
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "1.4.3";
             PlayerSettings.Android.bundleVersionCode = 1;
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.larik22880.532cn");
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.larik22880.cn532");
             PlayerSettings.companyName = "DefaultCompany";
             PlayerSettings.productName = "-532CN";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
