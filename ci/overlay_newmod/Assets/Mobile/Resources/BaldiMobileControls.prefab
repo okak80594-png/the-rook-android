@@ -2356,7 +2356,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7820000000000000502}
   m_Layer: 5
-  m_Name: F Button
+  m_Name: E Button
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2612,7 +2612,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Texture: {fileID: 2800000, guid: 579024041b064d6ca2fce3872e92500c, type: 3}
+  m_Texture: {fileID: 2800000, guid: af6e892b50e44ac9896ccdc35e6271e1, type: 3}
   m_UVRect:
     serializedVersion: 2
     x: 0

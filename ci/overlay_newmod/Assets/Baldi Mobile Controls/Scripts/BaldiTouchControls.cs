@@ -90,7 +90,7 @@ namespace BaldiMobileControls
         public bool InteractHeld { get { return IsHeld("Interact Button"); } }
         public bool ItemHeld { get { return IsHeld("Item Button"); } }
         public bool PauseHeld { get { return pausedHeld; } }
-        public bool FHeld { get { return IsHeld("F Button"); } }
+        public bool EHeld { get { return IsHeld("E Button"); } }
         public bool QHeld { get { return IsHeld("Q Button"); } }
         public bool Item1Held { get { return IsHeld("Item1 Button"); } }
         public bool Item2Held { get { return IsHeld("Item2 Button"); } }
@@ -138,7 +138,7 @@ namespace BaldiMobileControls
             AddButton("Item Button");
             AddButton("Run Button");
             AddButton("Look Button");
-            AddButton("F Button");
+            AddButton("E Button");
             AddButton("Q Button");
             AddButton("Item1 Button");
             AddButton("Item2 Button");

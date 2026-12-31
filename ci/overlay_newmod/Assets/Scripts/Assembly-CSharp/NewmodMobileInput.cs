@@ -245,8 +245,8 @@ public static class NewmodMobileInput
 			return "Run";
 		case 27: // Escape
 			return "Pause";
-		case 102: // F
-			return "KeyF";
+		case 101: // E
+			return "KeyE";
 		case 113: // Q
 			return "KeyQ";
 		case 13: // Return
