@@ -754,6 +754,19 @@ if ps2:
 else:
     log('WARNING PlayerScript.cs missing')
 
+# ------------------------------------------ PlayerScript: look uses overlay-scaled mouse X
+ps_path_look = os.path.join(asm_cs, 'PlayerScript.cs')
+ps_look = read_text(ps_path_look)
+if ps_look:
+    if '* mouseSensitivity * Time.timeScale' in ps_look:
+        ps_look = ps_look.replace('* mouseSensitivity * Time.timeScale', '* Time.timeScale', 1)
+        write_text(ps_path_look, ps_look)
+        log('patched PlayerScript look multiplier (overlay handles slider scaling)')
+    elif '* mouseSensitivity' not in ps_look:
+        log('PlayerScript look multiplier already patched')
+    else:
+        log('WARNING PlayerScript look multiplier marker missing')
+
 # ------------------------------------------ PlayerScript: 360-degree analog movement + sensitivity
 ps_path3 = os.path.join(asm_cs, 'PlayerScript.cs')
 ps3 = read_text(ps_path3)
@@ -823,6 +836,22 @@ if mgs:
         log('WARNING MathGameScript ActivateInputField marker missing')
 else:
     log('WARNING MathGameScript.cs missing')
+
+# ------------------------------------------ MainMenu: add port credit on logo
+mm_path = os.path.join(ASSETS, 'Scene', 'MainMenu.unity')
+mm = read_text(mm_path)
+if mm:
+    if 'Port by Larik22880' in mm:
+        log('MainMenu port credit already present')
+    elif 'm_text: Made by Ayro and 9p43 - 2026' in mm:
+        mm = mm.replace('m_text: Made by Ayro and 9p43 - 2026',
+                        'm_text: "Made by Ayro and 9p43 - 2026' + chr(92) + 'nPort by Larik22880"', 1)
+        write_text(mm_path, mm)
+        log('patched MainMenu credits with Port by Larik22880')
+    else:
+        log('WARNING MainMenu credits marker missing')
+else:
+    log('WARNING MainMenu.unity missing')
 
 # ------------------------------------------------ FluidMidi compatibility stubs
 fluidmidi_dir = os.path.join(ASSETS, 'Scripts', 'FluidMidiCompat')

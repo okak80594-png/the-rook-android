@@ -78,9 +78,9 @@ public static class NewModBuild
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.bundleVersion = "1.4.3";
             PlayerSettings.Android.bundleVersionCode = 1;
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.narezany.newmod");
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.larik22880.532cn");
             PlayerSettings.companyName = "DefaultCompany";
-            PlayerSettings.productName = "Newmod";
+            PlayerSettings.productName = "-532CN";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
@@ -92,7 +92,7 @@ public static class NewModBuild
 
             var outDir = Path.Combine(projectRoot, "build", "Android");
             Directory.CreateDirectory(outDir);
-            var apk = Path.Combine(outDir, "Newmod.apk");
+            var apk = Path.Combine(outDir, "532CN.apk");
             if (File.Exists(apk)) File.Delete(apk);
             Debug.Log("[NewModBuild] output: " + apk);
 

@@ -11,11 +11,14 @@ using UnityEngine.UI;
 [DefaultExecutionOrder(-10000)]
 public sealed class NewmodMobileControls : MonoBehaviour
 {
-	// Degrees of camera rotation per centimetre of swipe at the default
-	// MouseSensitivity slider value (200). The slider scales this linearly,
-	// so the settings slider stays fully functional.
-	private const float DefaultDegreesPerCm = 20f;
-	private const float DefaultSliderValue = 200f;
+	// MouseSensitivity slider in this mod ranges 0.1..10 (default 2). The old
+	// PC value 200 was clamped by the slider to 10 and made look almost dead.
+	// Map the raw slider value to physical rotation: 12 degrees/cm per unit
+	// (default 24 deg/cm, max 120 deg/cm), compensated for screen DPI.
+	private const float DegreesPerCmPerSliderUnit = 12f;
+	private const float DefaultSliderValue = 2f;
+	private const float MinSliderValue = 0.1f;
+	private const float MaxSliderValue = 10f;
 	// The pause button is placed outside the HUD item slots with this gap
 	// (in scaled-controls local units, roughly screen pixels).
 	private const float HudGap = 14f;
@@ -30,7 +33,10 @@ public sealed class NewmodMobileControls : MonoBehaviour
 	private float nextVisibilityPoll;
 	private float nextEventSystemCheck;
 	private float lookScale = -1f;
+	private float nextLookPoll;
 	private GameControllerScript gc;
+	private bool hudPrepared;
+	private GameObject brandGo;
 
 	private readonly RectTransform[] slotButtons = new RectTransform[3];
 	private RectTransform pauseRect;
@@ -141,15 +147,82 @@ public sealed class NewmodMobileControls : MonoBehaviour
 
 	private float LookScale()
 	{
-		if (lookScale < 0f)
+		if (lookScale > 0f && Time.unscaledTime < nextLookPoll)
 		{
-			float dpi = Screen.dpi;
-			if (dpi < 40f) dpi = 320f;
-			float dpcm = dpi / 2.54f;
-			lookScale = (DefaultDegreesPerCm / dpcm) / DefaultSliderValue;
-			if (lookScale <= 0f) lookScale = 0.0006f;
+			return lookScale;
 		}
+		nextLookPoll = Time.unscaledTime + 0.2f;
+		float slider = PlayerPrefs.GetFloat("MouseSensitivity", DefaultSliderValue);
+		if (slider <= 0.01f) slider = DefaultSliderValue;
+		if (slider < MinSliderValue) slider = MinSliderValue;
+		if (slider > MaxSliderValue) slider = MaxSliderValue;
+		float dpi = Screen.dpi;
+		if (dpi < 40f) dpi = 320f;
+		float dpcm = dpi / 2.54f;
+		float degreesPerCm = slider * DegreesPerCmPerSliderUnit;
+		lookScale = degreesPerCm / dpcm;
+		if (lookScale <= 0f) lookScale = 0.005f;
 		return lookScale;
+	}
+
+	private void PrepareHud()
+	{
+		if (hudPrepared || gc == null || gc.player == null || gc.player.hud == null)
+		{
+			return;
+		}
+		hudPrepared = true;
+		// The mod's HUD canvas has DancinToAudio attached to ChaseMusic, which
+		// pulses/scales the whole HUD during the chase and made the aligned
+		// touch buttons jump around. Keep the HUD steady for touch controls.
+		DancinToAudio[] dancers = gc.player.hud.GetComponentsInChildren<DancinToAudio>(true);
+		for (int i = 0; i < dancers.Length; i++)
+		{
+			if (dancers[i] != null) dancers[i].enabled = false;
+		}
+	}
+
+	private void UpdateBrandLabel(string sceneName)
+	{
+		bool want = sceneName == "Warning";
+		if (want && brandGo == null)
+		{
+			GameObject canvasGo = new GameObject("NewmodBrandLabel");
+			canvasGo.transform.SetParent(transform, false);
+			Canvas canvas = canvasGo.AddComponent<Canvas>();
+			canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+			canvas.sortingOrder = 32000;
+			CanvasScaler scaler = canvasGo.AddComponent<CanvasScaler>();
+			scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+			scaler.referenceResolution = new Vector2(1280f, 720f);
+			scaler.matchWidthOrHeight = 0.5f;
+
+			GameObject textGo = new GameObject("PortByLarik22880");
+			textGo.transform.SetParent(canvasGo.transform, false);
+			Text text = textGo.AddComponent<Text>();
+			Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+			if (font == null) font = Font.CreateDynamicFontFromOSFont("Arial", 24);
+			text.font = font;
+			text.fontSize = 24;
+			text.alignment = TextAnchor.LowerCenter;
+			text.color = new Color(1f, 1f, 1f, 0.95f);
+			text.raycastTarget = false;
+			text.text = "Port by Larik22880";
+			Outline outline = textGo.AddComponent<Outline>();
+			outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+			outline.effectDistance = new Vector2(1.5f, -1.5f);
+			RectTransform rt = textGo.GetComponent<RectTransform>();
+			rt.anchorMin = new Vector2(0.5f, 0f);
+			rt.anchorMax = new Vector2(0.5f, 0f);
+			rt.pivot = new Vector2(0.5f, 0f);
+			rt.anchoredPosition = new Vector2(0f, 18f);
+			rt.sizeDelta = new Vector2(520f, 36f);
+			brandGo = canvasGo;
+		}
+		if (brandGo != null && brandGo.activeSelf != want)
+		{
+			brandGo.SetActive(want);
+		}
 	}
 
 	private void Update()
@@ -194,10 +267,12 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			lastSceneHandle = handle;
 			NewmodMobileInput.ClearAll();
 			gc = null;
+			hudPrepared = false;
 			nextVisibilityPoll = 0f;
 			runToggle = false;
 			if (controls != null) controls.SetRunActive(false);
 		}
+		UpdateBrandLabel(SceneManager.GetActiveScene().name);
 
 		if (Time.unscaledTime >= nextVisibilityPoll)
 		{
@@ -206,6 +281,10 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			{
 				gc = Object.FindObjectOfType<GameControllerScript>();
 			}
+		}
+		if (gc != null && !hudPrepared)
+		{
+			PrepareHud();
 		}
 
 		bool allowed = gc != null && gc.NewmodControlsAllowed();
@@ -396,7 +475,6 @@ public sealed class NewmodMobileControls : MonoBehaviour
 		if (pauseRect == null) return;
 		RectTransform pauseParent = pauseRect.parent as RectTransform;
 		if (pauseParent == null) return;
-		RectTransform defaultParent = pauseParent;
 		bool haveUnion = false;
 		Vector2 uMin = Vector2.zero;
 		Vector2 uMax = Vector2.zero;
