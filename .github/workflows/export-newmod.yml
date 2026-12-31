@@ -1,0 +1,73 @@
+name: Export Newmod
+
+on:
+  push:
+    branches: [newmod-build]
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download newmod game source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download newmod --repo "$GITHUB_REPOSITORY" --pattern newmod_game.zip --dir dl --clobber
+          find dl -type f -printf '%s %p\n'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+
+      - name: Extract project with AssetRipper
+        run: |
+          rm -rf /tmp/exp
+          python3 ci/extract_assets.py dl/newmod_game.zip /tmp/exp --work /tmp/ar
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export root: $ROOT"
+          mv "$ROOT" ExportedProject
+          test -d ExportedProject/Assets
+          du -sh ExportedProject
+          df -h / | tail -1
+
+      - name: Diagnostics archive
+        if: always()
+        run: |
+          mkdir -p diag
+          if [ -d ExportedProject ]; then
+            (cd ExportedProject && find . -maxdepth 5 -type d | sort > ../diag/dirs.txt || true)
+            (cd ExportedProject && find Assets/Scripts -type f -printf '%s %p\n' 2>/dev/null | sort -k2 > ../diag/scripts.txt || true)
+            (cd ExportedProject && find Assets -maxdepth 2 -type f -printf '%s %p\n' 2>/dev/null | sort -k2 > ../diag/assets.txt || true)
+            tar czf diag/scripts.tgz ExportedProject/Assets/Scripts ExportedProject/Packages ExportedProject/ProjectSettings 2>/dev/null || true
+            (cd ExportedProject && tar czf ../diag/scenes.tgz Assets/Scenes 2>/dev/null || true)
+          fi
+          ls -lh diag
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newmod-export-diag
+          path: diag/*
+          if-no-files-found: warn
+          retention-days: 7
