@@ -11,14 +11,14 @@ using UnityEngine.UI;
 [DefaultExecutionOrder(-10000)]
 public sealed class ThreeMobileControls : MonoBehaviour
 {
-	// MouseSensitivity slider in this game defaults to 200 (range 100+). Map the
-	// raw slider value to physical rotation: slider/100 * 12 deg/cm, so default
-	// 200 gives 24 deg/cm, compensated for screen DPI.
+	// The options slider TurnSlider stores its raw value (range 0.1..10, default
+	// 2) in PlayerPrefs "MouseSensitivity". Map it to physical rotation:
+	// slider * 12 deg/cm, so default 2 gives 24 deg/cm, compensated for DPI.
 	private const float DegreesPerCmPerSliderUnit = 12f;
-	private const float DefaultSliderValue = 200f;
-	private const float MinSliderValue = 50f;
-	private const float MaxSliderValue = 1200f;
-	private const float HudGap = 14f;
+	private const float DefaultSliderValue = 2f;
+	private const float MinSliderValue = 0.1f;
+	private const float MaxSliderValue = 10f;
+	private const float HudGap = 8f;
 
 	public static bool GameplayControlsActive { get; private set; }
 
@@ -38,6 +38,7 @@ public sealed class ThreeMobileControls : MonoBehaviour
 
 	private readonly RectTransform[] slotButtons = new RectTransform[3];
 	private RectTransform pauseRect;
+	private RectTransform eRect;
 	private Vector2 pauseSize = new Vector2(30f, 30f);
 	private readonly Vector3[] worldCorners = new Vector3[4];
 
@@ -119,6 +120,7 @@ public sealed class ThreeMobileControls : MonoBehaviour
 			Vector2 sz = pauseRect.rect.size;
 			if (sz.x > 1f && sz.y > 1f) pauseSize = sz;
 		}
+		eRect = controls.GetButtonRect("E Button");
 	}
 
 	private void OnRunPressed()
@@ -148,15 +150,17 @@ public sealed class ThreeMobileControls : MonoBehaviour
 		{
 			return lookScale;
 		}
-		nextLookPoll = Time.unscaledTime + 0.25f;
+		nextLookPoll = Time.unscaledTime + 0.1f;
 		float slider = PlayerPrefs.GetFloat("MouseSensitivity", DefaultSliderValue);
 		if (slider <= 0.01f) slider = DefaultSliderValue;
+		// Older builds wrote 100..1000-scale values; convert them back to 0.1..10.
+		if (slider > MaxSliderValue + 0.5f) slider /= 100f;
 		if (slider < MinSliderValue) slider = MinSliderValue;
 		if (slider > MaxSliderValue) slider = MaxSliderValue;
 		float dpi = Screen.dpi;
 		if (dpi < 40f) dpi = 320f;
 		float dpcm = dpi / 2.54f;
-		float degreesPerCm = (slider / 100f) * DegreesPerCmPerSliderUnit;
+		float degreesPerCm = slider * DegreesPerCmPerSliderUnit;
 		lookScale = degreesPerCm / dpcm;
 		if (lookScale <= 0f) lookScale = 0.005f;
 		return lookScale;
@@ -165,7 +169,31 @@ public sealed class ThreeMobileControls : MonoBehaviour
 	private void PrepareHud()
 	{
 		if (hudPrepared || gc == null) return;
+		Transform hud = null;
+		if (gc.player != null && gc.player.hud != null) hud = gc.player.hud.transform;
+		if (hud == null && gc.notebookCount != null) hud = gc.notebookCount.transform.parent;
+		if (hud == null) return;
 		hudPrepared = true;
+		// The notebook photo was center-anchored for the original 4:3 canvas and
+		// flew off the top on wide phone screens. Keep it inside the top-left
+		// corner next to the notebook counter.
+		Transform photo = hud.Find("Image");
+		RectTransform pr = photo as RectTransform;
+		if (pr != null)
+		{
+			pr.anchorMin = new Vector2(0f, 1f);
+			pr.anchorMax = new Vector2(0f, 1f);
+			pr.pivot = new Vector2(0f, 1f);
+			pr.anchoredPosition = new Vector2(8f, -8f);
+		}
+		if (gc.notebookCount != null)
+		{
+			RectTransform nr = gc.notebookCount.rectTransform;
+			nr.anchorMin = new Vector2(0f, 1f);
+			nr.anchorMax = new Vector2(0f, 1f);
+			nr.pivot = new Vector2(0f, 1f);
+			nr.anchoredPosition = new Vector2(-5.5f, -16.7f);
+		}
 	}
 
 	private void UpdateBrandLabel(string sceneName)
@@ -485,7 +513,20 @@ public sealed class ThreeMobileControls : MonoBehaviour
 			PlaceButton(btn, parent, center, size);
 		}
 
-		// 2) Pause button sits completely outside the union of the HUD slots.
+		// 2) E button sits just left-below ITEM as in the reference mobile layout.
+		RectTransform itemBtn = controls.GetButtonRect("Item Button");
+		if (eRect != null && itemBtn != null && eRect.parent == itemBtn.parent)
+		{
+			eRect.anchorMin = itemBtn.anchorMin;
+			eRect.anchorMax = itemBtn.anchorMax;
+			eRect.pivot = itemBtn.pivot;
+			eRect.sizeDelta = new Vector2(58f, 58f);
+			eRect.anchoredPosition = new Vector2(
+				itemBtn.anchoredPosition.x - itemBtn.sizeDelta.x - 10f,
+				itemBtn.anchoredPosition.y - 17f);
+		}
+
+		// 3) Pause sits completely outside the whole HUD item block.
 		if (pauseRect == null) return;
 		RectTransform pauseParent = pauseRect.parent as RectTransform;
 		if (pauseParent == null) return;
@@ -511,6 +552,34 @@ public sealed class ThreeMobileControls : MonoBehaviour
 				if (min.y < uMin.y) uMin.y = min.y;
 				if (max.x > uMax.x) uMax.x = max.x;
 				if (max.y > uMax.y) uMax.y = max.y;
+			}
+		}
+		Transform hudRoot = (gc.player != null && gc.player.hud != null) ? gc.player.hud.transform : null;
+		if (hudRoot != null)
+		{
+			string[] hudNames = { "ItemBG", "ItemSlots", "ItemImages", "ItemSelect" };
+			for (int i = 0; i < hudNames.Length; i++)
+			{
+				Transform ht = hudRoot.Find(hudNames[i]);
+				RectTransform hr = ht as RectTransform;
+				if (hr == null) continue;
+				Rect sr;
+				if (!GetScreenRect(hr, out sr)) continue;
+				Vector2 min, max;
+				if (!ScreenRectToLocal(pauseParent, sr, out min, out max)) continue;
+				if (!haveUnion)
+				{
+					uMin = min;
+					uMax = max;
+					haveUnion = true;
+				}
+				else
+				{
+					if (min.x < uMin.x) uMin.x = min.x;
+					if (min.y < uMin.y) uMin.y = min.y;
+					if (max.x > uMax.x) uMax.x = max.x;
+					if (max.y > uMax.y) uMax.y = max.y;
+				}
 			}
 		}
 		if (!haveUnion)

@@ -754,15 +754,15 @@ ps_path2 = os.path.join(asm_cs, 'PlayerScript.cs')
 ps2 = read_text(ps_path2)
 if ps2:
     pat = re.compile(r'(?m)^([ \t]*)(?:this\.)?mouseSensitivity\s*=\s*PlayerPrefs\.GetFloat\("MouseSensitivity"\);\s*$')
-    rep = (r'''\1mouseSensitivity = PlayerPrefs.GetFloat("MouseSensitivity", 200f);
+    rep = (r'''\1mouseSensitivity = PlayerPrefs.GetFloat("MouseSensitivity", 2f);
 \1if (mouseSensitivity <= 0.01f)
 \1{
-\1\tmouseSensitivity = 200f;
+\1\tmouseSensitivity = 2f;
 \1}''')
     nps2, n = pat.subn(rep, ps2, count=1)
     if n:
         write_text(ps_path2, nps2)
-        log('patched PlayerScript mouseSensitivity fallback (default 200, raw value)')
+        log('patched PlayerScript mouseSensitivity fallback (default 2, raw value)')
     else:
         log('WARNING PlayerScript MouseSensitivity marker missing')
 else:
