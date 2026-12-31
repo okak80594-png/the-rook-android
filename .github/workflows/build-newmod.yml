@@ -9,7 +9,7 @@ jobs:
   build:
     name: Unity Android build (Newmod)
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     steps:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.3.1
@@ -95,7 +95,7 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           BUILD_METHOD: NewModBuild.PerformBuild
         run: |
-          timeout 175m docker run --rm --shm-size=2g \
+          timeout 240m docker run --rm --shm-size=2g \
             -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
             -v "$GITHUB_WORKSPACE":/project \
             -w /project \

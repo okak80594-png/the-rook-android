@@ -40,6 +40,7 @@ namespace BaldiMobileControls
         private bool pausedHeld;
         private bool runActive;
         private bool itemSlotsInvisible;
+        private bool continueMode;
 
         // ---- Public state ----
         public Vector2 Move { get { return move; } }
@@ -92,6 +93,7 @@ namespace BaldiMobileControls
         public bool PauseHeld { get { return pausedHeld; } }
         public bool EHeld { get { return IsHeld("E Button"); } }
         public bool QHeld { get { return IsHeld("Q Button"); } }
+        public bool ContinueHeld { get { return IsHeld("Continue Button"); } }
         public bool Item1Held { get { return IsHeld("Item1 Button"); } }
         public bool Item2Held { get { return IsHeld("Item2 Button"); } }
         public bool Item3Held { get { return IsHeld("Item3 Button"); } }
@@ -140,10 +142,16 @@ namespace BaldiMobileControls
             AddButton("Look Button");
             AddButton("E Button");
             AddButton("Q Button");
+            AddButton("Continue Button");
             AddButton("Item1 Button");
             AddButton("Item2 Button");
             AddButton("Item3 Button");
             AddButton("Pause Button");
+            ButtonState cont;
+            if (buttons.TryGetValue("Continue Button", out cont) && cont.rect != null)
+            {
+                cont.rect.gameObject.SetActive(false);
+            }
             SetItemSlotsInvisible(true);
             SetRunActive(false);
         }
@@ -176,6 +184,30 @@ namespace BaldiMobileControls
             return null;
         }
 
+        // Defeat/results screens show only one large white-circle ENTER button.
+        public void SetContinueMode(bool enabled)
+        {
+            if (continueMode == enabled) return;
+            continueMode = enabled;
+            ReleaseAll();
+            Transform scaled = FindDeep(transform, "SimpleTouchScaled");
+            Transform dpi = FindDeep(transform, "SimpleTouchDPI");
+            if (scaled != null) scaled.gameObject.SetActive(!enabled);
+            if (dpi != null)
+            {
+                dpi.gameObject.SetActive(true);
+                Transform tc = FindDeep(dpi, "Touch Controller");
+                if (tc != null)
+                {
+                    for (int i = 0; i < tc.childCount; i++)
+                    {
+                        Transform ch = tc.GetChild(i);
+                        ch.gameObject.SetActive(enabled ? ch.name == "Continue Button" : ch.name != "Continue Button");
+                    }
+                }
+            }
+        }
+
         private void OnDisable()
         {
             ReleaseAll();
@@ -189,6 +221,8 @@ namespace BaldiMobileControls
             lookLastPos.Clear();
             lookDelta = Vector2.zero;
             pausedHeld = false;
+            move = Vector2.zero;
+            if (stickRect != null) stickRect.anchoredPosition = Vector2.zero;
         }
 
         private void Update()
@@ -228,7 +262,7 @@ namespace BaldiMobileControls
             if (bindings.ContainsKey(id)) return;
 
             // Joystick first (bigger touch area).
-            if (joystickRect != null && RectTransformUtility.RectangleContainsScreenPoint(joystickRect, screenPos, null))
+            if (joystickRect != null && joystickRect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(joystickRect, screenPos, null))
             {
                 bindings[id] = JoystickKey;
                 UpdateJoystick(screenPos);
@@ -238,7 +272,7 @@ namespace BaldiMobileControls
             foreach (KeyValuePair<string, ButtonState> kv in buttons)
             {
                 ButtonState s = kv.Value;
-                if (s.rect != null && RectTransformUtility.RectangleContainsScreenPoint(s.rect, screenPos, null))
+                if (s.rect != null && s.rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(s.rect, screenPos, null))
                 {
                     bindings[id] = kv.Key;
                     Press(s);

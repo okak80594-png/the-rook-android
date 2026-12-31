@@ -639,6 +639,14 @@ if nps != ps:
 else:
     log('WARNING ProjectSettings post-patch matched nothing')
 
+# ------------------------------------------------ splash: Port By Larik22880 (replace old MM2 logo)
+sys.path.insert(0, HERE)
+import raldi_splash
+splash_res = raldi_splash.patch(PROJ, replace=True)
+log('patched splash -> Port By Larik22880:', splash_res)
+if not splash_res.get('settings'):
+    raise RuntimeError('splash ProjectSettings patch failed')
+
 # ------------------------------------------------ QualitySettings
 qs_path = os.path.join(PROJ, 'ProjectSettings', 'QualitySettings.asset')
 qs = read_text(qs_path)

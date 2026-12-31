@@ -111,9 +111,16 @@ public static class NewmodMobileInput
 
 	public static void SetMove(Vector2 move)
 	{
-		if (move.sqrMagnitude > 1f)
+		// 360-degree direction, but constant normal walking speed: ignore how far
+		// the stick is tilted once it leaves the small dead zone.
+		float mag = move.magnitude;
+		if (mag > 0.12f)
 		{
-			move = move * (1f / Mathf.Sqrt(move.sqrMagnitude));
+			move = move / mag;
+		}
+		else
+		{
+			move = Vector2.zero;
 		}
 		Move = move;
 		// 0=forward, 1=backward, 2=left, 3=right

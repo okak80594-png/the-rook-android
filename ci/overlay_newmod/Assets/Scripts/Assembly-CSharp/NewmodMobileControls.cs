@@ -225,6 +225,13 @@ public sealed class NewmodMobileControls : MonoBehaviour
 		}
 	}
 
+	private static bool IsContinueScene(string sceneName)
+	{
+		return sceneName == "GameOver" || sceneName == "GameOverNormal"
+			|| sceneName == "GameOverVideo" || sceneName == "Results"
+			|| sceneName == "ResultsNormal" || sceneName == "ResultsVideo";
+	}
+
 	private void Update()
 	{
 		if (Application.targetFrameRate != 90)
@@ -270,9 +277,14 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			hudPrepared = false;
 			nextVisibilityPoll = 0f;
 			runToggle = false;
-			if (controls != null) controls.SetRunActive(false);
+			if (controls != null)
+			{
+				controls.SetRunActive(false);
+				controls.SetContinueMode(false);
+			}
 		}
-		UpdateBrandLabel(SceneManager.GetActiveScene().name);
+		string sceneName = SceneManager.GetActiveScene().name;
+		UpdateBrandLabel(sceneName);
 
 		if (Time.unscaledTime >= nextVisibilityPoll)
 		{
@@ -288,7 +300,10 @@ public sealed class NewmodMobileControls : MonoBehaviour
 		}
 
 		bool allowed = gc != null && gc.NewmodControlsAllowed();
-		bool wantRig = allowed && Time.timeScale > 0f;
+		bool gameplay = allowed && Time.timeScale > 0f;
+		bool continueScene = IsContinueScene(sceneName);
+		bool wantRig = gameplay || continueScene;
+		if (controls != null) controls.SetContinueMode(continueScene && !gameplay);
 		if (rigGo.activeSelf != wantRig)
 		{
 			if (!wantRig)
@@ -300,7 +315,7 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			}
 			rigGo.SetActive(wantRig);
 		}
-		GameplayControlsActive = wantRig && rigGo.activeSelf;
+		GameplayControlsActive = gameplay && rigGo.activeSelf;
 	}
 
 	private void EnsureEventSystem()
@@ -340,6 +355,7 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			NewmodMobileInput.SetAction("Pause", controls.PauseHeld);
 			NewmodMobileInput.SetAction("KeyE", controls.EHeld);
 			NewmodMobileInput.SetAction("KeyQ", controls.QHeld);
+			NewmodMobileInput.SetAction("Submit", controls.ContinueHeld);
 			if (controls.RunActive != runToggle) controls.SetRunActive(runToggle);
 			AlignHudControls();
 		}
@@ -354,6 +370,7 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			NewmodMobileInput.SetAction("Pause", false);
 			NewmodMobileInput.SetAction("KeyE", false);
 			NewmodMobileInput.SetAction("KeyQ", false);
+			NewmodMobileInput.SetAction("Submit", false);
 			runToggle = false;
 			if (controls != null) controls.SetRunActive(false);
 		}
