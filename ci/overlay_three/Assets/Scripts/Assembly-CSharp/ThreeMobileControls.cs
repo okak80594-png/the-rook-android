@@ -289,9 +289,8 @@ public sealed class ThreeMobileControls : MonoBehaviour
 			PrepareHud();
 		}
 
-		bool learning = gc != null && gc.learningActive;
-		bool allowed = gc != null && !gc.gamePaused && !gc.learningActive
-			&& gc.player != null && !gc.player.gameOver;
+		bool learning = gc != null && gc.ThreeLearningActive();
+		bool allowed = gc != null && gc.ThreeControlsAllowed();
 		bool testRoomGameplay = gc == null && testPlayer != null;
 		bool gameplay = (allowed || testRoomGameplay) && Time.timeScale > 0.001f;
 		bool continueScene = IsContinueScene(sceneName);

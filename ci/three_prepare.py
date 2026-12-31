@@ -734,6 +734,11 @@ if gcs:
 	{
 		return !gamePaused && !learningActive && player != null && !player.gameOver;
 	}
+
+	public bool ThreeLearningActive()
+	{
+		return learningActive;
+	}
 '''
         pos = cls.end()
         gcs = gcs[:pos] + inject + gcs[pos:]
