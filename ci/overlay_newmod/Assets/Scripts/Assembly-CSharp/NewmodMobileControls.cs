@@ -338,6 +338,8 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			NewmodMobileInput.SetAction("Use", controls.ItemHeld);
 			NewmodMobileInput.SetAction("Space", controls.LookHeld);
 			NewmodMobileInput.SetAction("Pause", controls.PauseHeld);
+			NewmodMobileInput.SetAction("KeyF", controls.FHeld);
+			NewmodMobileInput.SetAction("KeyQ", controls.QHeld);
 			if (controls.RunActive != runToggle) controls.SetRunActive(runToggle);
 			AlignHudControls();
 		}
@@ -350,6 +352,8 @@ public sealed class NewmodMobileControls : MonoBehaviour
 			NewmodMobileInput.SetAction("Use", false);
 			NewmodMobileInput.SetAction("Space", false);
 			NewmodMobileInput.SetAction("Pause", false);
+			NewmodMobileInput.SetAction("KeyF", false);
+			NewmodMobileInput.SetAction("KeyQ", false);
 			runToggle = false;
 			if (controls != null) controls.SetRunActive(false);
 		}
