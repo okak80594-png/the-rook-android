@@ -509,14 +509,9 @@ public sealed class NewmodMobileControls : MonoBehaviour
 		float pyMin = -pauseParent.pivot.y * pr.height;
 		float pyMax = pyMin + pr.height;
 
-		float cx = uMax.x - pauseSize.x * 0.5f;
-		float cy = uMin.y - HudGap - pauseSize.y * 0.5f;
-		if (cy - pauseSize.y * 0.5f < pyMin + 4f)
-		{
-			// No room below the HUD slots: place to the left of them instead.
-			cx = uMin.x - HudGap - pauseSize.x * 0.5f;
-			cy = uMax.y - pauseSize.y * 0.5f;
-		}
+		// Pause always sits to the LEFT of the HUD item slots, vertically centered on the row.
+		float cx = uMin.x - HudGap - pauseSize.x * 0.5f;
+		float cy = (uMin.y + uMax.y) * 0.5f;
 		if (cx - pauseSize.x * 0.5f < pxMin + 4f) cx = pxMin + 4f + pauseSize.x * 0.5f;
 		if (cx + pauseSize.x * 0.5f > pxMax - 4f) cx = pxMax - 4f - pauseSize.x * 0.5f;
 		if (cy - pauseSize.y * 0.5f < pyMin + 4f) cy = pyMin + 4f + pauseSize.y * 0.5f;
