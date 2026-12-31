@@ -37,14 +37,15 @@ public static class NewModBuild
     {
         try
         {
+            var projectRoot = Directory.GetParent(Application.dataPath).FullName;
             var scenes = new List<string>();
             foreach (var p in PreferredScenes)
             {
-                if (File.Exists(p) && !scenes.Contains(p)) scenes.Add(p);
+                if (File.Exists(Path.Combine(projectRoot, p)) && !scenes.Contains(p)) scenes.Add(p);
             }
             foreach (var s in EditorBuildSettings.scenes)
             {
-                if (s.enabled && File.Exists(s.path) && !scenes.Contains(s.path)) scenes.Add(s.path);
+                if (s.enabled && File.Exists(Path.Combine(projectRoot, s.path)) && !scenes.Contains(s.path)) scenes.Add(s.path);
             }
             if (scenes.Count == 0)
             {
@@ -89,7 +90,6 @@ public static class NewModBuild
                       " stripping=" + PlayerSettings.GetManagedStrippingLevel(BuildTargetGroup.Android) +
                       " version=" + PlayerSettings.bundleVersion + " code=" + PlayerSettings.Android.bundleVersionCode);
 
-            var projectRoot = Directory.GetParent(Application.dataPath).FullName;
             var outDir = Path.Combine(projectRoot, "build", "Android");
             Directory.CreateDirectory(outDir);
             var apk = Path.Combine(outDir, "Newmod.apk");
