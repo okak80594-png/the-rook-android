@@ -505,7 +505,193 @@ def shader_name_of(p):
     return m.group(1) if m else None
 
 
+CUSTOM_SHADER_SOURCES = {
+    'Custom/Multiple Texture Diffuse': r'''Shader "Custom/Multiple Texture Diffuse" {
+    Properties {
+        _Color ("Main Color", Color) = (1,1,1,1)
+        _MainTex ("Base (RGB) Trans (A)", 2D) = "white" {}
+        _SecondTex ("Secondary (RGB) Trans (A)", 2D) = "white" {}
+        _Cutoff ("Alpha cutoff", Range(0,1)) = 0.5
+    }
+    SubShader {
+        Tags { "IgnoreProjector"="True" "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
+        LOD 200
+        CGPROGRAM
+        #pragma surface surf Lambert alphatest:_Cutoff
+        sampler2D _MainTex;
+        sampler2D _SecondTex;
+        fixed4 _Color;
+        struct Input {
+            float2 uv_MainTex;
+            float2 uv_SecondTex;
+        };
+        void surf (Input IN, inout SurfaceOutput o) {
+            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;
+            fixed4 s = tex2D(_SecondTex, IN.uv_SecondTex);
+            o.Albedo = lerp(c.rgb, s.rgb * _Color.rgb, s.a);
+            o.Alpha = c.a;
+        }
+        ENDCG
+    }
+    Fallback "Legacy Shaders/Transparent/Cutout/VertexLit"
+}
+''',
+    'Custom/Masked and Layered Diffuse': r'''Shader "Custom/Masked and Layered Diffuse" {
+    Properties {
+        _Color ("Main Color", Color) = (1,1,1,1)
+        _SecondTex ("Secondary (RGB) Trans (A)", 2D) = "white" {}
+        _MainTex ("Base (RGB) Trans (A)", 2D) = "white" {}
+        _Mask ("Mask (RGB) Trans (A)", 2D) = "white" {}
+        _Cutoff ("Alpha cutoff", Range(0,1)) = 0.5
+    }
+    SubShader {
+        Tags { "IgnoreProjector"="True" "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
+        LOD 200
+        CGPROGRAM
+        #pragma surface surf Lambert alphatest:_Cutoff
+        sampler2D _MainTex;
+        sampler2D _SecondTex;
+        sampler2D _Mask;
+        fixed4 _Color;
+        struct Input {
+            float2 uv_MainTex;
+            float2 uv_SecondTex;
+            float2 uv_Mask;
+        };
+        void surf (Input IN, inout SurfaceOutput o) {
+            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;
+            fixed4 s = tex2D(_SecondTex, IN.uv_SecondTex) * _Color;
+            fixed4 m = tex2D(_Mask, IN.uv_Mask);
+            o.Albedo = lerp(s.rgb, c.rgb, m.a);
+            o.Alpha = lerp(s.a, c.a, m.a);
+        }
+        ENDCG
+    }
+    Fallback "Legacy Shaders/Transparent/Cutout/VertexLit"
+}
+''',
+    'Depth Mask': r'''Shader "Depth Mask" {
+    SubShader {
+        Tags { "Queue"="Geometry-10" }
+        Pass {
+            ColorMask 0
+            ZWrite On
+            ZTest LEqual
+            Cull Back
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            struct appdata { float4 vertex : POSITION; };
+            struct v2f { float4 pos : SV_POSITION; };
+            v2f vert (appdata v) {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                return o;
+            }
+            fixed4 frag (v2f i) : SV_Target { return fixed4(0,0,0,0); }
+            ENDCG
+        }
+    }
+}
+''',
+    'Legacy Shaders/Lightmapped/Transparent': r'''Shader "Legacy Shaders/Lightmapped/Transparent" {
+    Properties {
+        _Color ("Main Color", Color) = (1,1,1,1)
+        _MainTex ("Base (RGB) Trans (A)", 2D) = "white" {}
+        _LightMap ("Lightmap (RGB)", 2D) = "black" {}
+    }
+    SubShader {
+        Tags { "IgnoreProjector"="True" "Queue"="Transparent" "RenderType"="Transparent" }
+        LOD 200
+        CGPROGRAM
+        #pragma surface surf Lambert alpha:fade nodynlightmap
+        sampler2D _MainTex;
+        sampler2D _LightMap;
+        fixed4 _Color;
+        struct Input {
+            float2 uv_MainTex;
+            float2 uv_LightMap;
+        };
+        void surf (Input IN, inout SurfaceOutput o) {
+            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;
+            fixed4 lm = tex2D(_LightMap, IN.uv_LightMap);
+            o.Albedo = c.rgb;
+            o.Emission = lm.rgb * c.rgb;
+            o.Alpha = c.a;
+        }
+        ENDCG
+    }
+    Fallback "Legacy Shaders/Transparent/VertexLit"
+}
+''',
+    'Universal Render Pipeline/2D/Sprite-Unlit-Default': r'''Shader "Custom/Sprite-Unlit-Default" {
+    Properties {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        [HideInInspector] _RendererColor ("RendererColor", Color) = (1,1,1,1)
+        [HideInInspector] _Flip ("Flip", Vector) = (1,1,1,1)
+        [PerRendererData] _AlphaTex ("External Alpha", 2D) = "white" {}
+        [PerRendererData] _EnableExternalAlpha ("Enable External Alpha", Float) = 0
+    }
+    SubShader {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend One OneMinusSrcAlpha
+        Pass {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 2.0
+            #include "UnityCG.cginc"
+            sampler2D _MainTex;
+            sampler2D _AlphaTex;
+            fixed4 _Color;
+            fixed4 _RendererColor;
+            float4 _Flip;
+            float _EnableExternalAlpha;
+            struct appdata_t {
+                float4 vertex : POSITION;
+                float4 color : COLOR;
+                float2 texcoord : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+            struct v2f {
+                float4 vertex : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 texcoord : TEXCOORD0;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+            v2f vert (appdata_t IN) {
+                v2f OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(OUT);
+                OUT.vertex = UnityObjectToClipPos(IN.vertex * float4(_Flip.x, _Flip.y, 1, 1));
+                OUT.texcoord = IN.texcoord;
+                OUT.color = IN.color * _Color * _RendererColor;
+                return OUT;
+            }
+            fixed4 frag (v2f IN) : SV_Target {
+                fixed4 c = tex2D(_MainTex, IN.texcoord) * IN.color;
+                fixed4 alpha = tex2D(_AlphaTex, IN.texcoord);
+                c.a = lerp(c.a, alpha.a, _EnableExternalAlpha);
+                c.rgb *= c.a;
+                return c;
+            }
+            ENDCG
+        }
+    }
+}
+''',
+}
+
+
 def make_fallback_shader(name, dummy):
+    src = CUSTOM_SHADER_SOURCES.get(name)
+    if src:
+        return src
     twod = re.findall(r'(?m)^\s*(\w+)\s*\([^\n]*?,\s*2D\s*\)', dummy)
     cols = re.findall(r'(?m)^\s*(\w+)\s*\([^\n]*?,\s*Color\s*\)', dummy)
     tex = next((x for x in ('_BaseMap', '_MainTex', '_Base', '_Texture', '_MainTexture') if x in twod),
@@ -518,39 +704,31 @@ def make_fallback_shader(name, dummy):
         {col} ("Color", Color) = (1,1,1,1)
     }}
     SubShader {{
-        Tags {{ "RenderType"="TransparentCutout" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }}
+        Tags {{ "RenderType"="TransparentCutout" "Queue"="Geometry" }}
         Pass {{
-            Name "Unlit"
-            Tags {{ "LightMode"="UniversalForward" }}
-            Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite On
-            Cull Off
-            HLSLPROGRAM
+            CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            CBUFFER_START(UnityPerMaterial)
+            #include "UnityCG.cginc"
+            sampler2D {tex};
             float4 {tex}_ST;
-            half4 {col};
-            CBUFFER_END
-            TEXTURE2D({tex}); SAMPLER(sampler{tex});
-            struct Attributes {{ float4 positionOS : POSITION; float2 uv : TEXCOORD0; }};
-            struct Varyings {{ float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; }};
-            Varyings vert (Attributes IN) {{
-                Varyings OUT;
-                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
-                OUT.uv = TRANSFORM_TEX(IN.uv, {tex});
-                return OUT;
+            fixed4 {col};
+            struct appdata {{ float4 vertex : POSITION; float2 uv : TEXCOORD0; }};
+            struct v2f {{ float4 pos : SV_POSITION; float2 uv : TEXCOORD0; }};
+            v2f vert (appdata v) {{
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = TRANSFORM_TEX(v.uv, {tex});
+                return o;
             }}
-            half4 frag (Varyings IN) : SV_Target {{
-                half4 c = SAMPLE_TEXTURE2D({tex}, sampler{tex}, IN.uv) * {col};
+            fixed4 frag (v2f i) : SV_Target {{
+                fixed4 c = tex2D({tex}, i.uv) * {col};
                 clip(c.a - 0.01);
                 return c;
             }}
-            ENDHLSL
+            ENDCG
         }}
     }}
-    Fallback "Hidden/Universal Render Pipeline/FallbackError"
 }}
 '''
 
@@ -568,7 +746,7 @@ for p in iter_files(ASSETS, {'.shader'}):
         continue
     src = read_text(p)
     name = shader_name_of(p) or os.path.basename(p)
-    if name in FORCED_FALLBACK_SHADERS:
+    if name in FORCED_FALLBACK_SHADERS or name == 'Universal Render Pipeline/2D/Sprite-Unlit-Default':
         shader_fallback.append((p, name))
     elif name in official_shaders:
         guid_map[old] = official_shaders[name]
