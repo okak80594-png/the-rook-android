@@ -102,6 +102,13 @@ public static class JaldiBepInExBootstrap
 			{
 				throw new MissingMethodException("BepInEx Chainloader.Initialize not found");
 			}
+			string universePath = Path.Combine(Path.Combine(plugins, "sinai-dev-UnityExplorer"), "UniverseLib.Mono.dll");
+			if (File.Exists(universePath))
+			{
+				try { Assembly.LoadFrom(universePath); }
+				catch (Exception e) { Log("preload UniverseLib: " + e.Message); }
+			}
+			JaldiUnityBundleFix.Install();
 			init.Invoke(null, new object[] { null, false, null });
 
 			MethodInfo start = chainType.GetMethod("Start",

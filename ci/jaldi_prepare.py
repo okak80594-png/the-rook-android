@@ -1142,6 +1142,18 @@ for p in iter_files(ASSETS, {'.mat'}):
         log('WARNING Grass.mat _MainTex not matched:', p)
 log('grass restored: mats=%d fixed=%d guid=%s' % (grass_mats, grass_mat_fixed, grass_guid))
 
+# ------------------------------------------------ Android UnityExplorer UI assets
+ui_src_dir = os.path.join(HERE, 'assets')
+ui_dst_dir = os.path.join(ASSETS, 'JaldiUnityExplorerUI')
+os.makedirs(ui_dst_dir, exist_ok=True)
+for ui_name in ('CONSOLA.ttf', 'arial.ttf', 'DefaultUI.shader'):
+    ui_src = os.path.join(ui_src_dir, ui_name)
+    if not os.path.isfile(ui_src):
+        log('ERROR: missing UI asset:', ui_src)
+        sys.exit(1)
+    shutil.copyfile(ui_src, os.path.join(ui_dst_dir, ui_name))
+log('copied UnityExplorer UI assets:', ui_dst_dir)
+
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')
 os.makedirs(editor_dir, exist_ok=True)

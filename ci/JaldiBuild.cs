@@ -90,6 +90,8 @@ public static class JaldiBuild
                       " api=" + PlayerSettings.GetApiCompatibilityLevel(BuildTargetGroup.Android) +
                       " version=" + PlayerSettings.bundleVersion + " code=" + PlayerSettings.Android.bundleVersionCode);
 
+            BuildUnityExplorerBundle(projectRoot);
+
             var outDir = Path.Combine(projectRoot, "build", "Android");
             Directory.CreateDirectory(outDir);
             var apk = Path.Combine(outDir, "JALDI.apk");
@@ -121,6 +123,50 @@ public static class JaldiBuild
             Debug.LogException(e);
             EditorApplication.Exit(2);
         }
+    }
+
+    private static void BuildUnityExplorerBundle(string projectRoot)
+    {
+        string uiDir = "Assets/JaldiUnityExplorerUI";
+        string[] assetNames =
+        {
+            uiDir + "/CONSOLA.ttf",
+            uiDir + "/arial.ttf",
+            uiDir + "/DefaultUI.shader",
+        };
+        foreach (var assetName in assetNames)
+        {
+            UnityEngine.Object obj = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(assetName);
+            if (obj == null)
+                throw new Exception("[JaldiBuild] missing UI asset: " + assetName);
+            Debug.Log("[JaldiBuild] UI asset " + assetName + " -> " + obj.GetType().Name + " name=" + obj.name);
+        }
+
+        string bundleDir = Path.Combine(projectRoot, "build", "JaldiUi");
+        if (Directory.Exists(bundleDir)) Directory.Delete(bundleDir, true);
+        Directory.CreateDirectory(bundleDir);
+        var build = new AssetBundleBuild
+        {
+            assetBundleName = "jaldiui",
+            assetNames = assetNames,
+        };
+        AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
+            bundleDir,
+            new[] { build },
+            BuildAssetBundleOptions.UncompressedAssetBundle | BuildAssetBundleOptions.ForceRebuildAssetBundle,
+            BuildTarget.Android);
+        if (manifest == null)
+            throw new Exception("[JaldiBuild] BuildAssetBundles failed");
+        string bundlePath = Path.Combine(bundleDir, "jaldiui");
+        if (!File.Exists(bundlePath))
+            throw new Exception("[JaldiBuild] UI bundle missing: " + bundlePath);
+        byte[] bytes = File.ReadAllBytes(bundlePath);
+        string resDir = Path.Combine(projectRoot, "Assets", "Resources");
+        Directory.CreateDirectory(resDir);
+        string outPath = Path.Combine(resDir, "JaldiUi.bytes");
+        File.WriteAllBytes(outPath, bytes);
+        AssetDatabase.ImportAsset("Assets/Resources/JaldiUi.bytes", ImportAssetOptions.ForceUpdate);
+        Debug.Log("[JaldiBuild] Android UI bundle bytes=" + bytes.Length + " -> " + outPath);
     }
 
     private static int SceneRank(string path)
