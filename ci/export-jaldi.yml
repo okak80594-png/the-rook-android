@@ -1,0 +1,70 @@
+name: Export Jaldi source
+
+on:
+  push:
+    branches: [divided-build]
+    paths:
+      - 'ci/export-jaldi.yml'
+      - 'ci/extract_assets.py'
+  workflow_dispatch:
+
+jobs:
+  export:
+    name: AssetRipper export Jaldi
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download JaldiBetaV3 from release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download jaldi --repo "$GITHUB_REPOSITORY" --pattern JaldiBetaV3.zip --dir dl --clobber
+          ls -lh dl
+
+      - name: Install 7zip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+
+      - name: Extract project with AssetRipper
+        run: |
+          rm -rf /tmp/exp
+          python3 ci/extract_assets.py dl/JaldiBetaV3.zip /tmp/exp --work /tmp/ar
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export root: $ROOT"
+          mv "$ROOT" ExportedProject
+          test -d ExportedProject/Assets
+          ls ExportedProject
+          du -sh ExportedProject
+          ls ExportedProject/Assets | head -80
+
+      - name: Pack diagnostics
+        if: always()
+        run: |
+          mkdir -p diag
+          if [ -d ExportedProject ]; then
+            (cd ExportedProject && find Assets -maxdepth 3 -type d | sort > ../diag/dirs.txt || true)
+            (cd ExportedProject && find Assets -type f \( -name '*.cs' -o -name '*.unity' -o -name '*.prefab' -o -name '*.asset' -o -name '*.json' -o -name '*.txt' -o -name '*.meta' -o -name '*.controller' -o -name '*.shader' \) -print0 | tar czf ../diag/project_text.tgz --null -T - 2>/dev/null || true)
+            tar czf diag/scripts_out.tgz -C ExportedProject Assets/Scripts 2>/dev/null || true
+            cp ExportedProject/ProjectSettings/ProjectSettings.asset diag/ProjectSettings.asset 2>/dev/null || true
+            cp ExportedProject/Packages/manifest.json diag/manifest.json 2>/dev/null || true
+            cp ExportedProject/Assets/Scenes/*.unity diag/ 2>/dev/null || true
+            (cd ExportedProject && find Assets -name '*.unity' | sort > ../diag/scenes.txt || true)
+            (cd ExportedProject && find Assets -name '*.prefab' | sort > ../diag/prefabs.txt || true)
+          fi
+          ls -lh diag
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaldi-diag
+          path: diag/*
+          if-no-files-found: ignore
+          retention-days: 14
