@@ -1,19 +1,25 @@
-name: Build Divided Android APK
+name: Build JALDI Android APK
 
 on:
   push:
     branches: [divided-build]
     paths:
-      - 'ci/divided_prepare.py'
-      - 'ci/DividedBuild.cs'
-      - 'ci/overlay_divided/**'
-      - 'ci/divided_fetch_pkgs.py'
+      - 'ci/jaldi_prepare.py'
+      - 'ci/JaldiBuild.cs'
+      - 'ci/overlay_jaldi/**'
+      - 'ci/jaldi_bepinex.bytes'
+      - 'ci/jaldi_fetch_pkgs.py'
+      - 'ci/extract_assets.py'
+      - 'ci/inner-build.sh'
+      - 'ci/raldi_splash.py'
+      - 'ci/assets/**'
+      - 'ci/shaders/**'
       - '.github/workflows/build-divided.yml'
   workflow_dispatch:
 
 jobs:
   build:
-    name: Unity Android build (Divided, IL2CPP armv7+arm64)
+    name: Unity Android build (JALDI, Mono armv7+arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -33,25 +39,23 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Download DividedByThree game source
+      - name: Download JaldiBetaV3 game source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dl
-          gh release download divided --repo "$GITHUB_REPOSITORY" --pattern DividedByThree.zip --dir dl --clobber
+          gh release download jaldi --repo "$GITHUB_REPOSITORY" --pattern JaldiBetaV3.zip --dir dl --clobber
           find dl -type f -printf '%s %p\n'
 
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq p7zip-full unzip ffmpeg fluidsynth > /dev/null
-          ffmpeg -version | head -1
-          fluidsynth --version | head -1
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
 
       - name: Extract project with AssetRipper
         run: |
           rm -rf /tmp/exp
-          python3 ci/extract_assets.py dl/DividedByThree.zip /tmp/exp --work /tmp/ar
+          python3 ci/extract_assets.py dl/JaldiBetaV3.zip /tmp/exp --work /tmp/ar
           PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
           test -n "$PS"
           ROOT=$(dirname "$(dirname "$PS")")
@@ -69,16 +73,16 @@ jobs:
         run: |
           mkdir -p pkgcache
           docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2022.3.62f3-android-3 \
-            bash -c 'for p in com.unity.ugui com.unity.render-pipelines.core com.unity.render-pipelines.universal com.unity.render-pipelines.universal-config com.unity.shadergraph; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
+            bash -c 'for p in com.unity.ugui; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
           for p in pkgcache/com.unity.*; do echo "== $p"; grep -m1 '"version"' "$p/package.json" || ls "$p" | head -5; done
-          python3 ci/divided_fetch_pkgs.py pkgcache
+          python3 ci/jaldi_fetch_pkgs.py pkgcache
           ls pkgcache
 
       - name: Prepare project
         run: |
           set -o pipefail
           mkdir -p diag
-          python3 ci/divided_prepare.py ExportedProject pkgcache 2>&1 | tee diag/prepare.log
+          python3 ci/jaldi_prepare.py ExportedProject pkgcache 2>&1 | tee diag/prepare.log
 
       - name: Make diagnostics archive
         if: always()
@@ -89,8 +93,9 @@ jobs:
             (cd ExportedProject && tar czf ../diag/scripts_out.tgz Assets/Scripts/Assembly-CSharp Assets/Editor 2>/dev/null || true)
             (cd ExportedProject && tar czf ../diag/overlay_out.tgz Assets/Mobile Assets/'Baldi Mobile Controls' 2>/dev/null || true)
             (cd ExportedProject && ls -la Assets/Scripts > ../diag/scripts_dirs.txt 2>/dev/null || true)
-            (cd ExportedProject && grep -RIl 'DividedMobileInput' Assets/Scripts/Assembly-CSharp > ../diag/rewritten_files.txt 2>/dev/null || true)
+            (cd ExportedProject && grep -RIl 'JaldiMobileInput' Assets/Scripts/Assembly-CSharp > ../diag/rewritten_files.txt 2>/dev/null || true)
             cp ExportedProject/ProjectSettings/ProjectSettings.asset diag/ProjectSettings.asset 2>/dev/null || true
+            cp ExportedProject/Packages/manifest.json diag/manifest.json 2>/dev/null || true
           fi
           ls -la diag
 
@@ -98,7 +103,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: divided-diag
+          name: jaldi-diag
           path: diag/*
           if-no-files-found: ignore
           retention-days: 5
@@ -107,7 +112,7 @@ jobs:
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          BUILD_METHOD: DividedBuild.PerformBuild
+          BUILD_METHOD: JaldiBuild.PerformBuild
         run: |
           timeout 300m docker run --rm --shm-size=2g \
             -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
@@ -120,7 +125,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: divided-apk
+          name: jaldi-apk
           path: ExportedProject/build/Android/*.apk
           if-no-files-found: warn
           retention-days: 14
