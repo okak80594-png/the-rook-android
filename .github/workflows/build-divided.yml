@@ -69,13 +69,14 @@ jobs:
         run: |
           mkdir -p pkgcache
           docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2022.3.62f3-android-3 \
-            bash -c 'for p in com.unity.ugui; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
+            bash -c 'for p in com.unity.ugui com.unity.render-pipelines.core com.unity.render-pipelines.universal com.unity.render-pipelines.universal-config com.unity.shadergraph; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
           for p in pkgcache/com.unity.*; do echo "== $p"; grep -m1 '"version"' "$p/package.json" || ls "$p" | head -5; done
           python3 ci/divided_fetch_pkgs.py pkgcache
           ls pkgcache
 
       - name: Prepare project
         run: |
+          set -o pipefail
           mkdir -p diag
           python3 ci/divided_prepare.py ExportedProject pkgcache 2>&1 | tee diag/prepare.log
 
