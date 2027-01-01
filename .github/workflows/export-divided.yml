@@ -1,6 +1,11 @@
 name: Export DividedByThree
 
 on:
+  push:
+    branches:
+      - divided-build
+    paths:
+      - '.github/workflows/export-divided.yml'
   workflow_dispatch:
 
 jobs:
