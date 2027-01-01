@@ -1,0 +1,117 @@
+name: Build SUPER DEATH Android APK
+
+on:
+  push:
+    branches: [superdeath-build]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Unity Android build (SUPER DEATH, IL2CPP armv7+arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download SuperDeath game source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download superdeath --repo "$GITHUB_REPOSITORY" --pattern SuperDeath.zip --dir dl --clobber
+          find dl -type f -printf '%s %p\n'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+
+      - name: Extract project with AssetRipper
+        run: |
+          rm -rf /tmp/exp
+          python3 ci/extract_assets.py dl/SuperDeath.zip /tmp/exp --work /tmp/ar
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export root: $ROOT"
+          mv "$ROOT" ExportedProject
+          test -d ExportedProject/Assets
+          ls ExportedProject
+          du -sh ExportedProject
+          df -h / | tail -1
+
+      - name: Pull Unity image
+        run: docker pull unityci/editor:ubuntu-2022.3.62f3-android-3
+
+      - name: Fetch Unity packages
+        run: |
+          mkdir -p pkgcache
+          docker run --rm -v "$PWD/pkgcache":/out unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash -c 'for p in com.unity.ugui; do cp -a "/opt/unity/Editor/Data/Resources/PackageManager/BuiltInPackages/$p" /out/ || echo "MISSING $p"; done'
+          for p in pkgcache/com.unity.*; do echo "== $p"; grep -m1 '"version"' "$p/package.json" || ls "$p" | head -5; done
+          python3 ci/crackhouse_fetch_pkgs.py pkgcache
+          ls pkgcache
+
+      - name: Prepare project
+        run: |
+          mkdir -p diag
+          python3 ci/superdeath_prepare.py ExportedProject pkgcache 2>&1 | tee diag/prepare.log
+
+      - name: Make diagnostics archive
+        if: always()
+        run: |
+          mkdir -p diag
+          if [ -d ExportedProject ]; then
+            (cd ExportedProject && find Assets -maxdepth 2 -type d | sort > ../diag/dirs.txt || true)
+            (cd ExportedProject && tar czf ../diag/scripts_out.tgz Assets/Scripts/Assembly-CSharp Assets/Editor 2>/dev/null || true)
+            (cd ExportedProject && tar czf ../diag/overlay_out.tgz Assets/Mobile Assets/'Baldi Mobile Controls' 2>/dev/null || true)
+            (cd ExportedProject && ls -la Assets/Scripts > ../diag/scripts_dirs.txt 2>/dev/null || true)
+            (cd ExportedProject && grep -RIl 'SuperDeathMobileInput' Assets/Scripts/Assembly-CSharp > ../diag/rewritten_files.txt 2>/dev/null || true)
+            cp ExportedProject/ProjectSettings/ProjectSettings.asset diag/ProjectSettings.asset 2>/dev/null || true
+          fi
+          ls -la diag
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: superdeath-diag
+          path: diag/*
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Activate license, build, return license
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          BUILD_METHOD: SuperDeathBuild.PerformBuild
+        run: |
+          timeout 300m docker run --rm --shm-size=2g \
+            -e UNITY_EMAIL -e UNITY_PASSWORD -e BUILD_METHOD \
+            -v "$GITHUB_WORKSPACE":/project \
+            -w /project \
+            unityci/editor:ubuntu-2022.3.62f3-android-3 \
+            bash /project/ci/inner-build.sh
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: superdeath-apk
+          path: ExportedProject/build/Android/*.apk
+          if-no-files-found: warn
+          retention-days: 14
