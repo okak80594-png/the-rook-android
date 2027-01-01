@@ -143,12 +143,12 @@ public static class JaldiBuild
             Debug.Log("[JaldiBuild] UI asset " + assetName + " -> " + obj.GetType().Name + " name=" + obj.name);
         }
 
-        string bundleDir = Path.Combine(projectRoot, "build", "JaldiUi");
+        string bundleDir = Path.Combine(projectRoot, "build", "JaldiUiOut");
         if (Directory.Exists(bundleDir)) Directory.Delete(bundleDir, true);
         Directory.CreateDirectory(bundleDir);
         var build = new AssetBundleBuild
         {
-            assetBundleName = "jaldiui",
+            assetBundleName = "jaldi_ui_assets",
             assetNames = uiAssetNames,
             addressableNames = new[] { "CONSOLA", "arial", "DefaultUI" },
         };
@@ -159,7 +159,9 @@ public static class JaldiBuild
             BuildTarget.Android);
         if (manifest == null)
             throw new Exception("[JaldiBuild] BuildAssetBundles failed");
-        string bundlePath = Path.Combine(bundleDir, "jaldiui");
+        string bundlePath = Path.Combine(bundleDir, "jaldi_ui_assets");
+        foreach (string bf in Directory.GetFiles(bundleDir))
+            Debug.Log("[JaldiBuild] bundle output " + Path.GetFileName(bf) + " bytes=" + new FileInfo(bf).Length);
         if (!File.Exists(bundlePath))
             throw new Exception("[JaldiBuild] UI bundle missing: " + bundlePath);
         byte[] bytes = File.ReadAllBytes(bundlePath);
