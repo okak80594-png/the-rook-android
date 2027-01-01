@@ -218,9 +218,9 @@ for n in sorted(os.listdir(PKG)):
                 continue
             fp = os.path.join(root, fname)
             src = read_text(fp)
-            if ('UnityTest' in src or 'NUnit.Framework' in src or
-                    'UnityEngine.TestTools' in src or 'UnityEngine.TestRunner' in src or
-                    'UnityEditor.TestTools' in src):
+            if re.search(
+                    r'\[UnityTest\b|using\s+NUnit\.Framework\b|using\s+UnityEngine\.TestTools\b|'
+                    r'using\s+UnityEngine\.TestRunner\b|using\s+UnityEditor\.TestTools\b', src):
                 rm_path(fp)
                 rm_path(fp + '.meta')
     pkg_meta[name] = {'dir': dst, 'version': ver}
