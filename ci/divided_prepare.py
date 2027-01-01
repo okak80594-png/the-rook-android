@@ -199,11 +199,30 @@ for n in sorted(os.listdir(PKG)):
     # Remove every test folder inside embedded packages: NUnit/TestRunner are not available.
     for root, dirs, files in os.walk(dst, topdown=True):
         for dname in list(dirs):
-            if dname == 'Tests':
+            low = dname.lower()
+            is_test_dir = (
+                low in ('tests', 'test', 'tests~', 'test~')
+                or low.endswith('.tests') or low.endswith('.test')
+                or low.endswith('tests') and 'latest' not in low
+                or 'burstcompatibilitygen' in low
+            )
+            if is_test_dir:
                 full = os.path.join(root, dname)
                 rm_path(full)
                 rm_path(full + '.meta')
                 dirs.remove(dname)
+    # Remove standalone test scripts left outside test folders (use UnityTest/NUnit).
+    for root, dirs, files in os.walk(dst):
+        for fname in list(files):
+            if not fname.endswith('.cs'):
+                continue
+            fp = os.path.join(root, fname)
+            src = read_text(fp)
+            if ('UnityTest' in src or 'NUnit.Framework' in src or
+                    'UnityEngine.TestTools' in src or 'UnityEngine.TestRunner' in src or
+                    'UnityEditor.TestTools' in src):
+                rm_path(fp)
+                rm_path(fp + '.meta')
     pkg_meta[name] = {'dir': dst, 'version': ver}
 log('embedded packages:', ', '.join('%s@%s' % (n, pkg_meta[n]['version']) for n in sorted(pkg_meta)))
 for required in ('com.unity.ugui', 'com.unity.textmeshpro',
