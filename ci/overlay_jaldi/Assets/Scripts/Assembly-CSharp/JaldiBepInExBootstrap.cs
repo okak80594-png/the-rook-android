@@ -108,7 +108,6 @@ public static class JaldiBepInExBootstrap
 				try { Assembly.LoadFrom(universePath); }
 				catch (Exception e) { Log("preload UniverseLib: " + e.Message); }
 			}
-			JaldiUnityBundleFix.Install();
 			init.Invoke(null, new object[] { null, false, null });
 
 			MethodInfo start = chainType.GetMethod("Start",

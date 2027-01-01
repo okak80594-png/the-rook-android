@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
@@ -128,13 +129,13 @@ public static class JaldiBuild
     private static void BuildUnityExplorerBundle(string projectRoot)
     {
         string uiDir = "Assets/JaldiUnityExplorerUI";
-        string[] assetNames =
+        string[] uiAssetNames =
         {
             uiDir + "/CONSOLA.ttf",
             uiDir + "/arial.ttf",
             uiDir + "/DefaultUI.shader",
         };
-        foreach (var assetName in assetNames)
+        foreach (var assetName in uiAssetNames)
         {
             UnityEngine.Object obj = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(assetName);
             if (obj == null)
@@ -148,7 +149,8 @@ public static class JaldiBuild
         var build = new AssetBundleBuild
         {
             assetBundleName = "jaldiui",
-            assetNames = assetNames,
+            assetNames = uiAssetNames,
+            addressableNames = new[] { "CONSOLA", "arial", "DefaultUI" },
         };
         AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
             bundleDir,
@@ -161,12 +163,92 @@ public static class JaldiBuild
         if (!File.Exists(bundlePath))
             throw new Exception("[JaldiBuild] UI bundle missing: " + bundlePath);
         byte[] bytes = File.ReadAllBytes(bundlePath);
-        string resDir = Path.Combine(projectRoot, "Assets", "Resources");
-        Directory.CreateDirectory(resDir);
-        string outPath = Path.Combine(resDir, "JaldiUi.bytes");
-        File.WriteAllBytes(outPath, bytes);
-        AssetDatabase.ImportAsset("Assets/Resources/JaldiUi.bytes", ImportAssetOptions.ForceUpdate);
-        Debug.Log("[JaldiBuild] Android UI bundle bytes=" + bytes.Length + " -> " + outPath);
+        if (bytes.Length < 200000)
+            throw new Exception("[JaldiBuild] Android UI bundle unexpectedly small: " + bytes.Length);
+        Debug.Log("[JaldiBuild] Android UI bundle bytes=" + bytes.Length);
+        PatchBundledUniverseLib(projectRoot, bytes);
+    }
+
+    private static void PatchBundledUniverseLib(string projectRoot, byte[] bundleBytes)
+    {
+        string archivePath = Path.Combine(projectRoot, "Assets", "Resources", "JaldiBepInEx.bytes");
+        if (!File.Exists(archivePath))
+            throw new Exception("[JaldiBuild] bundled BepInEx archive missing: " + archivePath);
+        byte[] archive = File.ReadAllBytes(archivePath);
+        var paths = new List<string>();
+        var datas = new List<byte[]>();
+        bool patched = false;
+        using (var ms = new MemoryStream(archive))
+        using (var br = new BinaryReader(ms))
+        {
+            string magic = Encoding.ASCII.GetString(br.ReadBytes(4));
+            if (magic != "JBE1")
+                throw new Exception("[JaldiBuild] bad archive magic: " + magic);
+            int count = br.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                int pathLen = br.ReadInt32();
+                string rel = Encoding.UTF8.GetString(br.ReadBytes(pathLen));
+                long dataLen = br.ReadInt64();
+                byte[] data = br.ReadBytes((int)dataLen);
+                if (data.Length != (int)dataLen)
+                    throw new Exception("[JaldiBuild] truncated archive entry: " + rel);
+                if (rel == "plugins/sinai-dev-UnityExplorer/UniverseLib.Mono.dll")
+                {
+                    data = PatchUniverseLibDll(data, bundleBytes);
+                    patched = true;
+                }
+                paths.Add(rel);
+                datas.Add(data);
+            }
+        }
+        if (!patched)
+            throw new Exception("[JaldiBuild] UniverseLib.Mono.dll missing in archive");
+        using (var outMs = new MemoryStream())
+        using (var bw = new BinaryWriter(outMs))
+        {
+            bw.Write(Encoding.ASCII.GetBytes("JBE1"));
+            bw.Write(paths.Count);
+            for (int i = 0; i < paths.Count; i++)
+            {
+                byte[] pb = Encoding.UTF8.GetBytes(paths[i]);
+                bw.Write(pb.Length);
+                bw.Write(pb);
+                bw.Write((long)datas[i].Length);
+                bw.Write(datas[i]);
+            }
+            bw.Flush();
+            File.WriteAllBytes(archivePath, outMs.ToArray());
+        }
+        AssetDatabase.ImportAsset("Assets/Resources/JaldiBepInEx.bytes", ImportAssetOptions.ForceUpdate);
+        Debug.Log("[JaldiBuild] patched UniverseLib embedded UI bundle");
+    }
+
+    private static byte[] PatchUniverseLibDll(byte[] dllBytes, byte[] bundleBytes)
+    {
+        using (var inMs = new MemoryStream(dllBytes))
+        using (var outMs = new MemoryStream())
+        {
+            Mono.Cecil.AssemblyDefinition asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(inMs);
+            Mono.Cecil.ModuleDefinition module = asm.MainModule;
+            bool replaced = false;
+            for (int i = module.Resources.Count - 1; i >= 0; i--)
+            {
+                if (module.Resources[i].Name == "UniverseLib.Resources.modern.bundle")
+                {
+                    module.Resources.RemoveAt(i);
+                    module.Resources.Add(new Mono.Cecil.EmbeddedResource(
+                        "UniverseLib.Resources.modern.bundle",
+                        Mono.Cecil.ManifestResourceAttributes.Public,
+                        bundleBytes));
+                    replaced = true;
+                }
+            }
+            if (!replaced)
+                throw new Exception("[JaldiBuild] modern UI bundle resource not found in UniverseLib");
+            asm.Write(outMs);
+            return outMs.ToArray();
+        }
     }
 
     private static int SceneRank(string path)
