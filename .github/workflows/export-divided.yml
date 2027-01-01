@@ -1,0 +1,72 @@
+name: Export DividedByThree
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download DividedByThree game source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download divided --repo "$GITHUB_REPOSITORY" --pattern DividedByThree.zip --dir dl --clobber
+          find dl -type f -printf '%s %p\n'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip > /dev/null
+
+      - name: Extract project with AssetRipper
+        run: |
+          rm -rf /tmp/exp
+          python3 ci/extract_assets.py dl/DividedByThree.zip /tmp/exp --work /tmp/ar
+          PS=$(find /tmp/exp -path '*/ProjectSettings/ProjectSettings.asset' | head -1)
+          test -n "$PS"
+          ROOT=$(dirname "$(dirname "$PS")")
+          echo "export root: $ROOT"
+          mv "$ROOT" ExportedProject
+          test -d ExportedProject/Assets
+          du -sh ExportedProject
+          df -h / | tail -1
+
+      - name: Diagnostics archive
+        if: always()
+        run: |
+          mkdir -p diag
+          if [ -d ExportedProject ]; then
+            (cd ExportedProject && find . -maxdepth 4 -type d | sort > ../diag/dirs.txt || true)
+            (cd ExportedProject && find Assets -maxdepth 4 -type f -printf '%s %p\n' 2>/dev/null | sort -k2 > ../diag/assets.txt || true)
+            (cd ExportedProject && tar czf ../diag/scripts.tgz Assets/Scripts Packages ProjectSettings 2>/dev/null || true)
+            (cd ExportedProject && tar czf ../diag/scenes.tgz Assets/Scene Assets/Scenes Assets/Prefabs Assets/Resources Assets/StreamingAssets 2>/dev/null || true)
+            (cd ExportedProject && cat Packages/manifest.json > ../diag/manifest.json 2>/dev/null || true)
+            (cd ExportedProject && ls -la Assets/Plugins 2>/dev/null > ../diag/plugins.txt || true)
+          fi
+          ls -lh diag
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: divided-export-diag
+          path: diag/*
+          if-no-files-found: warn
+          retention-days: 7
