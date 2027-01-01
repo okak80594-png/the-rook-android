@@ -122,6 +122,72 @@ public static class JaldiBepInExBootstrap
 			Log("FATAL: " + inner.ToString());
 			Debug.LogError("[Jaldi-BepInEx] " + inner);
 		}
+		TryDirectExplorer();
+	}
+
+	private static Type FindLoadedType(string fullName)
+	{
+		Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+		for (int i = 0; i < assemblies.Length; i++)
+		{
+			try
+			{
+				Type t = assemblies[i].GetType(fullName, false);
+				if (t != null) return t;
+			}
+			catch { }
+		}
+		return null;
+	}
+
+	private static void TryDirectExplorer()
+	{
+		try
+		{
+			if (string.IsNullOrEmpty(root)) return;
+			Type pluginType = FindLoadedType("UnityExplorer.ExplorerBepInPlugin");
+			if (pluginType == null)
+			{
+				string pluginDir = Path.Combine(Path.Combine(root, "plugins"), "sinai-dev-UnityExplorer");
+				string universePath = Path.Combine(pluginDir, "UniverseLib.Mono.dll");
+				if (File.Exists(universePath))
+				{
+					try { Assembly.LoadFrom(universePath); Log("direct explorer: loaded UniverseLib"); }
+					catch (Exception e) { Log("direct explorer: UniverseLib load failed: " + e.Message); }
+				}
+				string explorerPath = Path.Combine(pluginDir, "UnityExplorer.BIE5.Mono.dll");
+				if (!File.Exists(explorerPath))
+				{
+					Log("direct explorer: dll missing at " + explorerPath);
+					return;
+				}
+				Assembly asm = Assembly.LoadFrom(explorerPath);
+				Log("direct explorer: loaded " + asm.FullName);
+				pluginType = asm.GetType("UnityExplorer.ExplorerBepInPlugin", false);
+			}
+			if (pluginType == null)
+			{
+				Log("direct explorer: ExplorerBepInPlugin type missing");
+				return;
+			}
+			UnityEngine.Object existing = UnityEngine.Object.FindObjectOfType(pluginType);
+			if (existing == null)
+			{
+				GameObject go = new GameObject("JaldiUnityExplorer");
+				UnityEngine.Object.DontDestroyOnLoad(go);
+				go.AddComponent(pluginType);
+				Log("direct explorer: added ExplorerBepInPlugin component");
+			}
+			else
+			{
+				Log("direct explorer: plugin component already exists");
+			}
+		}
+		catch (Exception e)
+		{
+			Exception inner = e is TargetInvocationException && e.InnerException != null ? e.InnerException : e;
+			Log("direct explorer FAILED: " + inner.ToString());
+		}
 	}
 
 	private static void ExtractBundledTree(string rootDir)

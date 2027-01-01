@@ -35,7 +35,6 @@ public sealed class JaldiMobileControls : MonoBehaviour
 	private GameObject brandGo;
 	private bool tabWasHeld;
 	private bool mainMenuPatched;
-	private float nextScalerPoll;
 	private bool bepStarted;
 
 	private GameObject tabCanvasGo;
@@ -65,7 +64,7 @@ public sealed class JaldiMobileControls : MonoBehaviour
 		}
 		if (tabCanvasGo != null)
 		{
-			tabCanvasGo.SetActive(false);
+			tabCanvasGo.SetActive(true);
 		}
 	}
 
@@ -309,12 +308,11 @@ public sealed class JaldiMobileControls : MonoBehaviour
 
 	private bool UpdateTabButton(string sceneName)
 	{
-		bool mainMenu = sceneName == "MainMenu";
-		if (tabCanvasGo != null && tabCanvasGo.activeSelf != mainMenu)
+		if (tabCanvasGo != null && !tabCanvasGo.activeSelf)
 		{
-			tabCanvasGo.SetActive(mainMenu);
+			tabCanvasGo.SetActive(true);
 		}
-		if (!mainMenu || tabRect == null)
+		if (tabRect == null)
 		{
 			tabFingerHeld = false;
 			tabFingerId = -1;
@@ -452,27 +450,6 @@ public sealed class JaldiMobileControls : MonoBehaviour
 		}
 	}
 
-	private void FixCanvasScalers()
-	{
-		CanvasScaler[] scalers = Resources.FindObjectsOfTypeAll<CanvasScaler>();
-		for (int i = 0; i < scalers.Length; i++)
-		{
-			CanvasScaler s = scalers[i];
-			if (s == null) continue;
-			GameObject go = s.gameObject;
-			if (go == null) continue;
-			Scene scene = go.scene;
-			if (!scene.IsValid() || !scene.isLoaded) continue;
-			Transform t = s.transform;
-			if (t == null || t.IsChildOf(transform)) continue;
-			if (s.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize
-				&& Mathf.Abs(s.matchWidthOrHeight - 1f) > 0.001f)
-			{
-				s.matchWidthOrHeight = 1f;
-			}
-		}
-	}
-
 	private void PatchMainMenu()
 	{
 		Scene scene = SceneManager.GetActiveScene();
@@ -557,7 +534,6 @@ public sealed class JaldiMobileControls : MonoBehaviour
 			testPlayer = null;
 			hudPrepared = false;
 			nextVisibilityPoll = 0f;
-			nextScalerPoll = 0f;
 			runToggle = false;
 			tabWasHeld = false;
 			mainMenuPatched = false;
@@ -568,7 +544,6 @@ public sealed class JaldiMobileControls : MonoBehaviour
 				controls.SetRunActive(false);
 				controls.SetContinueMode(false);
 			}
-			FixCanvasScalers();
 		}
 		lastSceneName = sceneName;
 		UpdateBrandLabel(sceneName);
@@ -593,12 +568,6 @@ public sealed class JaldiMobileControls : MonoBehaviour
 		if (controls != null)
 		{
 			controls.SetInputBlocked(explorerOpen);
-		}
-
-		if (Time.unscaledTime >= nextScalerPoll)
-		{
-			nextScalerPoll = Time.unscaledTime + 0.5f;
-			FixCanvasScalers();
 		}
 
 		if (Time.unscaledTime >= nextVisibilityPoll)
@@ -828,28 +797,14 @@ public sealed class JaldiMobileControls : MonoBehaviour
 		RectTransform pauseParent = pauseRect.parent as RectTransform;
 		if (pauseParent == null) return;
 		bool haveUnion = false;
-		Vector2 uMin = Vector2.zero;
-		Vector2 uMax = Vector2.zero;
+		Rect union = new Rect();
 		for (int i = 0; i < hudSlots.Length; i++)
 		{
 			if (hudSlots[i] == null) continue;
 			Rect sr;
 			if (!GetScreenRect(hudSlots[i].rectTransform, out sr)) continue;
-			Vector2 min, max;
-			if (!ScreenRectToLocal(pauseParent, sr, out min, out max)) continue;
-			if (!haveUnion)
-			{
-				uMin = min;
-				uMax = max;
-				haveUnion = true;
-			}
-			else
-			{
-				if (min.x < uMin.x) uMin.x = min.x;
-				if (min.y < uMin.y) uMin.y = min.y;
-				if (max.x > uMax.x) uMax.x = max.x;
-				if (max.y > uMax.y) uMax.y = max.y;
-			}
+			if (!haveUnion) { union = sr; haveUnion = true; }
+			else union = Rect.MinMaxRect(Mathf.Min(union.xMin, sr.xMin), Mathf.Min(union.yMin, sr.yMin), Mathf.Max(union.xMax, sr.xMax), Mathf.Max(union.yMax, sr.yMax));
 		}
 		Transform hudRoot = (gc.player != null && gc.player.hud != null) ? gc.player.hud.transform : null;
 		if (hudRoot != null)
@@ -862,39 +817,33 @@ public sealed class JaldiMobileControls : MonoBehaviour
 				if (hr == null) continue;
 				Rect sr;
 				if (!GetScreenRect(hr, out sr)) continue;
-				Vector2 min, max;
-				if (!ScreenRectToLocal(pauseParent, sr, out min, out max)) continue;
-				if (!haveUnion)
-				{
-					uMin = min;
-					uMax = max;
-					haveUnion = true;
-				}
-				else
-				{
-					if (min.x < uMin.x) uMin.x = min.x;
-					if (min.y < uMin.y) uMin.y = min.y;
-					if (max.x > uMax.x) uMax.x = max.x;
-					if (max.y > uMax.y) uMax.y = max.y;
-				}
+				if (!haveUnion) { union = sr; haveUnion = true; }
+				else union = Rect.MinMaxRect(Mathf.Min(union.xMin, sr.xMin), Mathf.Min(union.yMin, sr.yMin), Mathf.Max(union.xMax, sr.xMax), Mathf.Max(union.yMax, sr.yMax));
 			}
 		}
-		if (!haveUnion)
-		{
-			return;
-		}
+		if (!haveUnion) return;
+
+		float pauseScreenW = 30f;
+		Rect prsr;
+		if (GetScreenRect(pauseRect, out prsr) && prsr.width > 1f) pauseScreenW = prsr.width;
+		float margin = Mathf.Max(18f, Screen.height * 0.03f);
+		Vector2 desiredScreen = new Vector2(union.xMin - margin - pauseScreenW * 0.5f, union.center.y);
+		Canvas pc = pauseParent.GetComponentInParent<Canvas>();
+		Camera pcam = CanvasCamera(pc);
+		Vector2 centerLocal;
+		if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(pauseParent, desiredScreen, pcam, out centerLocal)) return;
+
 		Rect pr = pauseParent.rect;
 		float pxMin = -pauseParent.pivot.x * pr.width;
 		float pxMax = pxMin + pr.width;
 		float pyMin = -pauseParent.pivot.y * pr.height;
 		float pyMax = pyMin + pr.height;
-
-		float cx = uMin.x - HudGap - pauseSize.x * 0.5f;
-		float cy = (uMin.y + uMax.y) * 0.5f;
-		if (cx - pauseSize.x * 0.5f < pxMin + 4f) cx = pxMin + 4f + pauseSize.x * 0.5f;
-		if (cx + pauseSize.x * 0.5f > pxMax - 4f) cx = pxMax - 4f - pauseSize.x * 0.5f;
-		if (cy - pauseSize.y * 0.5f < pyMin + 4f) cy = pyMin + 4f + pauseSize.y * 0.5f;
-		if (cy + pauseSize.y * 0.5f > pyMax - 4f) cy = pyMax - 4f - pauseSize.y * 0.5f;
-		PlaceButton(pauseRect, pauseParent, new Vector2(cx, cy), pauseSize);
+		float halfW = pauseSize.x * 0.5f;
+		float halfH = pauseSize.y * 0.5f;
+		if (centerLocal.x - halfW < pxMin + 6f) centerLocal.x = pxMin + 6f + halfW;
+		if (centerLocal.x + halfW > pxMax - 6f) centerLocal.x = pxMax - 6f - halfW;
+		if (centerLocal.y - halfH < pyMin + 6f) centerLocal.y = pyMin + 6f + halfH;
+		if (centerLocal.y + halfH > pyMax - 6f) centerLocal.y = pyMax - 6f - halfH;
+		PlaceButton(pauseRect, pauseParent, centerLocal, pauseSize);
 	}
 }

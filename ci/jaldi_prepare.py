@@ -1098,6 +1098,50 @@ bep_dst = os.path.join(res_dir, 'JaldiBepInEx.bytes')
 shutil.copyfile(bep_src, bep_dst)
 log('copied JaldiBepInEx.bytes:', os.path.getsize(bep_dst), 'bytes')
 
+# ------------------------------------------------ restore Grass ground texture/material
+# AssetRipper exported duplicate Grass.png / grass.png metas with the same GUID,
+# which made Unity drop the texture and left Grass.mat with an empty _MainTex
+# (the whole outside ground rendered pure white).
+grass_png_src = os.path.join(HERE, 'assets', 'grass.png')
+if not os.path.isfile(grass_png_src):
+    log('ERROR: assets/grass.png missing')
+    sys.exit(1)
+tex_dir = os.path.join(ASSETS, 'Texture2D')
+os.makedirs(tex_dir, exist_ok=True)
+grass_guid = None
+grass_meta_path = os.path.join(tex_dir, 'Grass.png.meta')
+if os.path.isfile(grass_meta_path):
+    m = re.search(r'^guid: ([0-9a-f]{32})\s*$', read_text(grass_meta_path), re.M)
+    if m:
+        grass_guid = m.group(1)
+if not grass_guid:
+    grass_guid = '91c4ef0aa8cee664989800fd6cfff2e2'
+for f in list(os.listdir(tex_dir)):
+    if f.lower() in ('grass.png', 'grass.png.meta'):
+        os.remove(os.path.join(tex_dir, f))
+shutil.copyfile(grass_png_src, os.path.join(tex_dir, 'Grass.png'))
+grass_meta = read_text(os.path.join(HERE, 'assets', 'grass.png.meta')) or ('fileFormatVersion: 2\nguid: ' + grass_guid + '\nTextureImporter:\n  serializedVersion: 12\n')
+grass_meta = re.sub(r'^guid: [0-9a-f]{32}', 'guid: ' + grass_guid, grass_meta, count=1, flags=re.M)
+grass_meta = re.sub(r'(?m)^(  textureType:) \d+', r'\1 0', grass_meta)
+grass_meta = re.sub(r'(?m)^(  spriteMode:) \d+', r'\1 0', grass_meta)
+grass_meta = re.sub(r'(?m)^(  alphaIsTransparency:) \d+', r'\1 0', grass_meta)
+write_text(os.path.join(tex_dir, 'Grass.png.meta'), grass_meta)
+grass_mats = 0
+grass_mat_fixed = 0
+for p in iter_files(ASSETS, {'.mat'}):
+    if os.path.basename(p) != 'Grass.mat':
+        continue
+    grass_mats += 1
+    ms = read_text(p)
+    ms2, nfix = re.subn(r'(_MainTex:\s*\n\s*m_Texture:\s*)\{[^}]*\}',
+                        r'\1{fileID: 2800000, guid: ' + grass_guid + ', type: 3}', ms, count=1)
+    if nfix:
+        write_text(p, ms2)
+        grass_mat_fixed += 1
+    else:
+        log('WARNING Grass.mat _MainTex not matched:', p)
+log('grass restored: mats=%d fixed=%d guid=%s' % (grass_mats, grass_mat_fixed, grass_guid))
+
 # ------------------------------------------------ builder script
 editor_dir = os.path.join(ASSETS, 'Editor')
 os.makedirs(editor_dir, exist_ok=True)
