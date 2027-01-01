@@ -782,15 +782,73 @@ if gcs:
 	{
 		return learningActive;
 	}
+
+	public void AddNotebooks(int amount)
+	{
+		if (amount <= 0)
+		{
+			return;
+		}
+		notebooks += amount;
+		UpdateNotebookCount();
+	}
 '''
         pos = cls.end()
         gcs = gcs[:pos] + inject + gcs[pos:]
         write_text(gcs_path, gcs)
-        log('patched GameControllerScript (SDControlsAllowed + SDLearningActive)')
+        log('patched GameControllerScript (SDControlsAllowed + SDLearningActive + AddNotebooks)')
     else:
         log('WARNING GameControllerScript inject failed (class found=%s existing=%s)' % (bool(cls), 'SDControlsAllowed(' in gcs))
 else:
     log('WARNING GameControllerScript.cs missing')
+
+# ------------------------------------------ GameControllerScript: cheats
+gcs = read_text(gcs_path)
+if gcs:
+    gcs, g_inf = re.subn(
+        r'(private\s+void\s+ResetItem\s*\(\s*\)\s*\{)',
+        r'''\1
+		if (SuperDeathCheats.InfiniteItems)
+		{
+			UpdateItemName();
+			return;
+		}''', gcs, count=1)
+    if g_inf:
+        log('patched GameControllerScript ResetItem (Infinite Items)')
+    else:
+        log('WARNING GameControllerScript ResetItem marker missing')
+
+    gcs, g_lose = re.subn(
+        r'(public\s+void\s+LoseItem\s*\(\s*int\s+id\s*\)\s*\{)',
+        r'''\1
+		if (SuperDeathCheats.InfiniteItems)
+		{
+			return;
+		}''', gcs, count=1)
+    if g_lose:
+        log('patched GameControllerScript LoseItem (Infinite Items)')
+    else:
+        log('WARNING GameControllerScript LoseItem marker missing')
+
+    gcs, g_imm = re.subn(
+        r'(?m)^([ \t]*)if \(player\.gameOver\)\s*$',
+        r'''\1if (player.gameOver && SuperDeathCheats.Immortal)
+\1{
+\1\tplayer.gameOver = false;
+\1\tif (player.hud != null)
+\1\t{
+\1\t\tplayer.hud.enabled = true;
+\1\t}
+\1\tTime.timeScale = 1f;
+\1}
+\1if (player.gameOver)''', gcs, count=1)
+    if g_imm:
+        log('patched GameControllerScript gameOver (Immortal)')
+    else:
+        log('WARNING GameControllerScript gameOver marker missing')
+    write_text(gcs_path, gcs)
+else:
+    log('WARNING GameControllerScript.cs missing (cheats)')
 
 # ------------------------------------------ PlayerScript: sensitivity fallback
 ps_path2 = os.path.join(asm_cs, 'PlayerScript.cs')
@@ -832,6 +890,33 @@ if pm:
         log('patched PlayerMovement MouseMove (removed deltaTime only)')
     else:
         log('WARNING PlayerMovement look multiplier marker missing')
+    pm, n_stam = re.subn(
+        r'(public\s+void\s+StaminaUpdate\s*\(\s*\)\s*\{)',
+        r'''\1
+		if (SuperDeathCheats.InfiniteStamina)
+		{
+			stamina = staminaMax;
+			return;
+		}''', pm, count=1)
+    if n_stam:
+        log('patched PlayerMovement StaminaUpdate (Infinite Stamina)')
+    else:
+        log('WARNING PlayerMovement StaminaUpdate marker missing')
+    pm, n_move = re.subn(
+        r'(?m)^([ \t]*)cc\.Move\(\(vector \+ vector2\)\.normalized \* num \* sensitivity \* Time\.deltaTime\);',
+        r'''\1Vector3 vector3 = (vector + vector2).normalized * num * sensitivity * Mathf.Max(0.05f, SuperDeathCheats.SpeedMultiplier) * Time.deltaTime;
+\1if (SuperDeathCheats.Noclip)
+\1{
+\1\tbase.transform.position += vector3;
+\1}
+\1else
+\1{
+\1\tcc.Move(vector3);
+\1}''', pm, count=1)
+    if n_move:
+        log('patched PlayerMovement movement (Noclip + Speed)')
+    else:
+        log('WARNING PlayerMovement movement marker missing')
     write_text(pm_path, pm)
 else:
     log('WARNING PlayerMovement.cs missing')
@@ -888,6 +973,52 @@ if ps3:
         log('patched PlayerScript movement -> 360-degree analog joystick')
     else:
         log('WARNING PlayerScript movement block marker missing')
+    ps3, n_imm = re.subn(
+        r'if \(\(other\.transform\.name == "Baldi"\) & !gc\.debugMode\)',
+        'if (((other.transform.name == "Baldi") & !gc.debugMode) & !SuperDeathCheats.Immortal)',
+        ps3, count=1)
+    if n_imm:
+        log('patched PlayerScript OnTriggerEnter (Immortal)')
+    else:
+        log('WARNING PlayerScript Immortal marker missing')
+    ps3, n_stam = re.subn(
+        r'(private\s+void\s+StaminaCheck\s*\(\s*\)\s*\{)',
+        r'''\1
+		if (SuperDeathCheats.InfiniteStamina)
+		{
+			stamina = maxStamina;
+			if (staminaBar != null)
+			{
+				staminaBar.value = 100f;
+			}
+			return;
+		}''', ps3, count=1)
+    if n_stam:
+        log('patched PlayerScript StaminaCheck (Infinite Stamina)')
+    else:
+        log('WARNING PlayerScript StaminaCheck marker missing')
+    ps3, n_speed = re.subn(
+        r'(?m)^([ \t]*)playerSpeed \*= Time\.deltaTime;',
+        r'\1playerSpeed *= Mathf.Max(0.05f, SuperDeathCheats.SpeedMultiplier) * Time.deltaTime;',
+        ps3, count=1)
+    if n_speed:
+        log('patched PlayerScript speed multiplier (Speed)')
+    else:
+        log('WARNING PlayerScript speed marker missing')
+    ps3, n_noclip = re.subn(
+        r'(?m)^([ \t]*)cc\.Move\(moveDirection\);',
+        r'''\1if (SuperDeathCheats.Noclip)
+\1{
+\1\tbase.transform.position += moveDirection;
+\1}
+\1else
+\1{
+\1\tcc.Move(moveDirection);
+\1}''', ps3, count=1)
+    if n_noclip:
+        log('patched PlayerScript PlayerMove (Noclip)')
+    else:
+        log('WARNING PlayerScript noclip marker missing')
     write_text(ps_path3, ps3)
 else:
     log('WARNING PlayerScript.cs missing (analog patch)')

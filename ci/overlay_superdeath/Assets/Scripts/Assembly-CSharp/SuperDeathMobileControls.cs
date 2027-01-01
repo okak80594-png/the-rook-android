@@ -36,6 +36,8 @@ public sealed class SuperDeathMobileControls : MonoBehaviour
 	private PlayerMovement testPlayer;
 	private int lastContinueLayout = -1;
 	private GameObject brandGo;
+	private UnityExplorerMenu explorer;
+	private bool tabWasHeld;
 
 	private readonly RectTransform[] slotButtons = new RectTransform[3];
 	private RectTransform pauseRect;
@@ -45,10 +47,31 @@ public sealed class SuperDeathMobileControls : MonoBehaviour
 
 	private void Awake()
 	{
+		explorer = gameObject.AddComponent<UnityExplorerMenu>();
 		BuildRig();
 		if (rigGo != null)
 		{
 			rigGo.SetActive(false);
+		}
+	}
+
+	private void SetExplorerOpen(bool open)
+	{
+		if (explorer != null)
+		{
+			explorer.SetOpen(open);
+		}
+		if (controls != null)
+		{
+			controls.SetInputBlocked(open);
+		}
+		if (open)
+		{
+			runToggle = false;
+			if (controls != null)
+			{
+				controls.SetRunActive(false);
+			}
 		}
 	}
 
@@ -293,6 +316,11 @@ public sealed class SuperDeathMobileControls : MonoBehaviour
 			nextScalerPoll = 0f;
 			runToggle = false;
 			lastContinueLayout = -1;
+			tabWasHeld = false;
+			if (explorer != null && explorer.IsOpen)
+			{
+				SetExplorerOpen(false);
+			}
 			if (controls != null)
 			{
 				controls.SetRunActive(false);
@@ -302,6 +330,18 @@ public sealed class SuperDeathMobileControls : MonoBehaviour
 		}
 		string sceneName = SceneManager.GetActiveScene().name;
 		UpdateBrandLabel(sceneName);
+
+		bool tabHeld = controls != null && controls.TabHeld;
+		bool tabTap = tabHeld && !tabWasHeld;
+		tabWasHeld = tabHeld;
+		if (tabTap || UnityEngine.Input.GetKeyDown(KeyCode.Tab))
+		{
+			SetExplorerOpen(!(explorer != null && explorer.IsOpen));
+		}
+		if (controls != null && explorer != null)
+		{
+			controls.SetInputBlocked(explorer.IsOpen);
+		}
 
 		if (Time.unscaledTime >= nextScalerPoll)
 		{
@@ -374,6 +414,7 @@ public sealed class SuperDeathMobileControls : MonoBehaviour
 				SuperDeathMobileInput.ClearAll();
 				SuperDeathMobileInput.SetMove(Vector2.zero);
 				runToggle = false;
+				tabWasHeld = false;
 				if (controls != null) controls.SetRunActive(false);
 			}
 			rigGo.SetActive(wantRig);

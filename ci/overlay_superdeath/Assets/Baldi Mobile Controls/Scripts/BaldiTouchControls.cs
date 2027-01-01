@@ -41,6 +41,7 @@ namespace BaldiMobileControls
         private bool runActive;
         private bool itemSlotsInvisible;
         private bool continueMode;
+        private bool inputBlocked;
 
         // ---- Public state ----
         public Vector2 Move { get { return move; } }
@@ -64,6 +65,13 @@ namespace BaldiMobileControls
                 if (active) s.fill.color = new Color(1f, 0.12f, 0.12f, 0.85f);
                 else s.fill.color = s.fillColor;
             }
+        }
+
+        public void SetInputBlocked(bool blocked)
+        {
+            if (inputBlocked == blocked) return;
+            inputBlocked = blocked;
+            ReleaseAll();
         }
 
         public void SetItemSlotsInvisible(bool invisible)
@@ -93,6 +101,7 @@ namespace BaldiMobileControls
         public bool PauseHeld { get { return pausedHeld; } }
         public bool EHeld { get { return IsHeld("E Button"); } }
         public bool QHeld { get { return false; } }
+        public bool TabHeld { get { return IsHeld("TAB Button"); } }
         public bool ContinueHeld { get { return IsHeld("Continue Button"); } }
         public bool Item1Held { get { return IsHeld("Item1 Button"); } }
         public bool Item2Held { get { return IsHeld("Item2 Button"); } }
@@ -136,6 +145,7 @@ namespace BaldiMobileControls
                 // base edge and the blue stick sticks halfway outside it.
                 joystickRadius = Mathf.Max(1f, Mathf.Min(joystickRect.rect.width, joystickRect.rect.height) * 0.5f);
             }
+            EnsureTabButton();
             AddButton("Interact Button");
             AddButton("Item Button");
             AddButton("Run Button");
@@ -146,6 +156,7 @@ namespace BaldiMobileControls
             AddButton("Item2 Button");
             AddButton("Item3 Button");
             AddButton("Pause Button");
+            AddButton("TAB Button");
             ButtonState cont;
             if (buttons.TryGetValue("Continue Button", out cont) && cont.rect != null)
             {
@@ -182,6 +193,89 @@ namespace BaldiMobileControls
                 }
             }
             buttons[key] = s;
+        }
+
+        private void EnsureTabButton()
+        {
+            Transform touchController = FindDeep(transform, "Touch Controller");
+            if (touchController == null) return;
+            if (FindDeep(transform, "TAB Button") != null) return;
+
+            Transform interactButton = FindDeep(transform, "Interact Button");
+            Image fillSource = null;
+            Image outlineSource = null;
+            if (interactButton != null)
+            {
+                Transform fillTransform = interactButton.Find("Fill");
+                if (fillTransform != null) fillSource = fillTransform.GetComponent<Image>();
+                Transform outlineTransform = interactButton.Find("Outline");
+                if (outlineTransform != null) outlineSource = outlineTransform.GetComponent<Image>();
+            }
+
+            GameObject tabGo = new GameObject("TAB Button", typeof(RectTransform));
+            tabGo.layer = touchController.gameObject.layer;
+            RectTransform tabRt = tabGo.GetComponent<RectTransform>();
+            tabRt.SetParent(touchController, false);
+            tabRt.anchorMin = new Vector2(1f, 0f);
+            tabRt.anchorMax = new Vector2(1f, 0f);
+            tabRt.pivot = new Vector2(1f, 0f);
+            tabRt.anchoredPosition = new Vector2(-110f, 108f);
+            tabRt.sizeDelta = new Vector2(58f, 58f);
+            tabRt.localScale = Vector3.one;
+
+            GameObject fillGo = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            fillGo.layer = tabGo.layer;
+            RectTransform fillRt = fillGo.GetComponent<RectTransform>();
+            fillRt.SetParent(tabRt, false);
+            fillRt.anchorMin = Vector2.zero;
+            fillRt.anchorMax = Vector2.one;
+            fillRt.anchoredPosition = Vector2.zero;
+            fillRt.sizeDelta = Vector2.zero;
+            Image fill = fillGo.GetComponent<Image>();
+            if (fillSource != null) fill.sprite = fillSource.sprite;
+            fill.color = new Color(1f, 1f, 1f, 0.25f);
+            fill.raycastTarget = false;
+
+            GameObject outlineGo = new GameObject("Outline", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            outlineGo.layer = tabGo.layer;
+            RectTransform outlineRt = outlineGo.GetComponent<RectTransform>();
+            outlineRt.SetParent(tabRt, false);
+            outlineRt.anchorMin = Vector2.zero;
+            outlineRt.anchorMax = Vector2.one;
+            outlineRt.anchoredPosition = Vector2.zero;
+            outlineRt.sizeDelta = Vector2.zero;
+            Image outline = outlineGo.GetComponent<Image>();
+            if (outlineSource != null) outline.sprite = outlineSource.sprite;
+            outline.color = new Color(1f, 1f, 1f, 0.78f);
+            outline.raycastTarget = false;
+
+            GameObject textGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            textGo.layer = tabGo.layer;
+            RectTransform textRt = textGo.GetComponent<RectTransform>();
+            textRt.SetParent(tabRt, false);
+            textRt.anchorMin = Vector2.zero;
+            textRt.anchorMax = Vector2.one;
+            textRt.offsetMin = new Vector2(1f, 1f);
+            textRt.offsetMax = new Vector2(-1f, -1f);
+            Text label = textGo.GetComponent<Text>();
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font == null) font = Font.CreateDynamicFontFromOSFont("Arial", 24);
+            label.font = font;
+            label.text = "TAB";
+            label.fontSize = 24;
+            label.fontStyle = FontStyle.Bold;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = Color.white;
+            label.raycastTarget = false;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 12;
+            label.resizeTextMaxSize = 24;
+            Outline textOutline = textGo.AddComponent<Outline>();
+            textOutline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+            textOutline.effectDistance = new Vector2(1.4f, -1.4f);
+            textOutline.useGraphicAlpha = true;
         }
 
         private static Transform FindDeep(Transform root, string name)
@@ -239,6 +333,11 @@ namespace BaldiMobileControls
             if (joystickRect == null && buttons.Count == 0) return;
 
             lookDelta = Vector2.zero;
+            if (inputBlocked)
+            {
+                UpdateBlockedTabOnly();
+                return;
+            }
             int n = Input.touchCount;
             for (int i = 0; i < n; i++)
             {
@@ -263,6 +362,65 @@ namespace BaldiMobileControls
                 if (Input.GetMouseButtonDown(0)) TryBind(MouseId, Input.mousePosition);
                 else if (Input.GetMouseButton(0)) UpdateBinding(MouseId, Input.mousePosition);
                 else if (Input.GetMouseButtonUp(0)) ReleaseBinding(MouseId);
+            }
+        }
+
+        private void UpdateBlockedTabOnly()
+        {
+            ButtonState tab;
+            if (!buttons.TryGetValue("TAB Button", out tab) || tab.rect == null || !tab.rect.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+            int n = Input.touchCount;
+            for (int i = 0; i < n; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+                int id = touch.fingerId;
+                if (touch.phase == TouchPhase.Began)
+                {
+                    if (RectTransformUtility.RectangleContainsScreenPoint(tab.rect, touch.position, null))
+                    {
+                        bindings[id] = "TAB Button";
+                        Press(tab);
+                    }
+                }
+                else if (touch.phase == TouchPhase.Moved || touch.phase == TouchPhase.Stationary)
+                {
+                    string key;
+                    if (bindings.TryGetValue(id, out key) && key == "TAB Button" && !RectTransformUtility.RectangleContainsScreenPoint(tab.rect, touch.position, null))
+                    {
+                        ReleaseBinding(id);
+                    }
+                }
+                else if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                {
+                    string key;
+                    if (bindings.TryGetValue(id, out key) && key == "TAB Button")
+                    {
+                        ReleaseBinding(id);
+                    }
+                }
+            }
+            if (n == 0)
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    Vector2 mousePosition = Input.mousePosition;
+                    if (RectTransformUtility.RectangleContainsScreenPoint(tab.rect, mousePosition, null))
+                    {
+                        bindings[MouseId] = "TAB Button";
+                        Press(tab);
+                    }
+                }
+                else if (Input.GetMouseButtonUp(0))
+                {
+                    string key;
+                    if (bindings.TryGetValue(MouseId, out key) && key == "TAB Button")
+                    {
+                        ReleaseBinding(MouseId);
+                    }
+                }
             }
         }
 
