@@ -1,8 +1,6 @@
 name: Export Elephant
 
 on:
-  push:
-    branches: [elephant-build]
   workflow_dispatch:
 
 jobs:
