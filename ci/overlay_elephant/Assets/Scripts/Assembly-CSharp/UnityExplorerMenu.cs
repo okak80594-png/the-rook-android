@@ -319,27 +319,8 @@ public sealed class UnityExplorerMenu : MonoBehaviour
 			RefreshState();
 		});
 
-		Text notebookLabel;
-		Button notebookButton = CreateButton(panelRt, "Add Notebooks", "+256 Notebook", new Color(0.14f, 0.34f, 0.23f, 0.98f), out notebookLabel);
-		PlaceTop(notebookButton.GetComponent<RectTransform>(), 24f, 350f, 512f, 46f);
-		notebookLabel.alignment = TextAnchor.MiddleCenter;
-		notebookLabel.fontSize = 22;
-		notebookLabel.fontStyle = FontStyle.Bold;
-		notebookLabel.rectTransform.offsetMin = Vector2.zero;
-		notebookLabel.rectTransform.offsetMax = Vector2.zero;
-		notebookButton.onClick.AddListener(delegate { AddNotebooks(); });
-
 		canvasGo.SetActive(false);
 		RefreshState();
-	}
-
-	private void AddNotebooks()
-	{
-		GameControllerScript gameController = UnityEngine.Object.FindObjectOfType<GameControllerScript>();
-		if (gameController != null)
-		{
-			gameController.AddNotebooks(ElephantCheats.NotebookAddAmount);
-		}
 	}
 
 	private static void SetStatus(Text status, bool on)

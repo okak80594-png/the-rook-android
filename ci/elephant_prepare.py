@@ -817,29 +817,11 @@ if gcs:
 	{
 		return learningActive;
 	}
-
-	public void AddNotebooks(int amount)
-	{
-		if (amount <= 0)
-		{
-			return;
-		}
-		notebooks += amount;
-		if (!spoopMode)
-		{
-			ActivateSpoopMode();
-		}
-		if (mode == "story" && notebooks >= 7 && !finaleMode)
-		{
-			ActivateFinaleMode();
-		}
-		UpdateNotebookCount();
-	}
 '''
         pos = cls.end()
         gcs = gcs[:pos] + inject + gcs[pos:]
         write_text(gcs_path, gcs)
-        log('patched GameControllerScript (SDControlsAllowed + SDLearningActive + AddNotebooks)')
+        log('patched GameControllerScript (SDControlsAllowed + SDLearningActive)')
     else:
         log('WARNING GameControllerScript inject failed (class found=%s existing=%s)' % (bool(cls), 'SDControlsAllowed(' in gcs))
 else:

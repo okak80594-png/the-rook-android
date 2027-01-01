@@ -5,7 +5,6 @@ public static class ElephantCheats
 {
 	public const float MinSpeed = 0.5f;
 	public const float MaxSpeed = 5f;
-	public const int NotebookAddAmount = 256;
 
 	public static bool Noclip;
 	public static bool Immortal;
