@@ -179,7 +179,9 @@ public static class JaldiBuild
         byte[] archive = File.ReadAllBytes(archivePath);
         var paths = new List<string>();
         var datas = new List<byte[]>();
-        bool patched = false;
+        string refsDir = Path.Combine(projectRoot, "build", "JaldiCecilRefs");
+        if (Directory.Exists(refsDir)) Directory.Delete(refsDir, true);
+        Directory.CreateDirectory(refsDir);
         using (var ms = new MemoryStream(archive))
         using (var br = new BinaryReader(ms))
         {
@@ -195,17 +197,27 @@ public static class JaldiBuild
                 byte[] data = br.ReadBytes((int)dataLen);
                 if (data.Length != (int)dataLen)
                     throw new Exception("[JaldiBuild] truncated archive entry: " + rel);
-                if (rel == "plugins/sinai-dev-UnityExplorer/UniverseLib.Mono.dll")
+                if (rel.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                 {
-                    data = PatchUniverseLibDll(data, bundleBytes);
-                    patched = true;
+                    string dst = Path.Combine(refsDir, Path.GetFileName(rel));
+                    if (!File.Exists(dst)) File.WriteAllBytes(dst, data);
+                    else if (new FileInfo(dst).Length != data.Length)
+                        Debug.Log("[JaldiBuild] duplicate ref skipped: " + rel);
                 }
                 paths.Add(rel);
                 datas.Add(data);
             }
         }
+        bool patched = false;
+        for (int i = 0; i < paths.Count; i++)
+        {
+            if (paths[i] != "plugins/sinai-dev-UnityExplorer/UniverseLib.Mono.dll") continue;
+            datas[i] = PatchUniverseLibDll(datas[i], bundleBytes, refsDir);
+            patched = true;
+        }
         if (!patched)
             throw new Exception("[JaldiBuild] UniverseLib.Mono.dll missing in archive");
+        Debug.Log("[JaldiBuild] Cecil refs=" + Directory.GetFiles(refsDir).Length);
         using (var outMs = new MemoryStream())
         using (var bw = new BinaryWriter(outMs))
         {
@@ -226,12 +238,15 @@ public static class JaldiBuild
         Debug.Log("[JaldiBuild] patched UniverseLib embedded UI bundle");
     }
 
-    private static byte[] PatchUniverseLibDll(byte[] dllBytes, byte[] bundleBytes)
+    private static byte[] PatchUniverseLibDll(byte[] dllBytes, byte[] bundleBytes, string refsDir)
     {
         using (var inMs = new MemoryStream(dllBytes))
         using (var outMs = new MemoryStream())
         {
-            Mono.Cecil.AssemblyDefinition asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(inMs);
+            var resolver = new Mono.Cecil.DefaultAssemblyResolver();
+            resolver.AddSearchDirectory(refsDir);
+            var readerParams = new Mono.Cecil.ReaderParameters { AssemblyResolver = resolver };
+            Mono.Cecil.AssemblyDefinition asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(inMs, readerParams);
             Mono.Cecil.ModuleDefinition module = asm.MainModule;
             bool replaced = false;
             for (int i = module.Resources.Count - 1; i >= 0; i--)
@@ -249,7 +264,30 @@ public static class JaldiBuild
             if (!replaced)
                 throw new Exception("[JaldiBuild] modern UI bundle resource not found in UniverseLib");
             asm.Write(outMs);
-            return outMs.ToArray();
+            byte[] result = outMs.ToArray();
+            using (var checkMs = new MemoryStream(result))
+            {
+                var check = Mono.Cecil.AssemblyDefinition.ReadAssembly(checkMs, new Mono.Cecil.ReaderParameters { AssemblyResolver = resolver });
+                bool found = false;
+                foreach (var res in check.MainModule.Resources)
+                {
+                    if (res.Name != "UniverseLib.Resources.modern.bundle") continue;
+                    var emb = res as Mono.Cecil.EmbeddedResource;
+                    if (emb != null)
+                    {
+                        using (var rs = emb.GetResourceStream())
+                        using (var copy = new MemoryStream())
+                        {
+                            rs.CopyTo(copy);
+                            found = copy.Length == bundleBytes.Length;
+                        }
+                    }
+                }
+                if (!found)
+                    throw new Exception("[JaldiBuild] patched UniverseLib resource verification failed");
+            }
+            Debug.Log("[JaldiBuild] patched UniverseLib dll bytes=" + result.Length + " bundle=" + bundleBytes.Length);
+            return result;
         }
     }
 
