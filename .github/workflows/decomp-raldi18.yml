@@ -1,0 +1,83 @@
+name: Raldi 1.8 C# decompile
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [raldi18-build]
+    paths:
+      - .github/workflows/decomp-raldi18.yml
+
+jobs:
+  decomp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full
+      - name: Checkout BetterCpp2IL
+        uses: actions/checkout@v4
+        with:
+          repository: smartfish67png/BetterCpp2IL
+          ref: master
+          path: fork
+      - name: Use nuget.org
+        run: |
+          cd fork
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build BetterCpp2IL
+        run: dotnet publish fork/src/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false /p:TreatWarningsAsErrors=false
+      - name: Download Raldi 1.8 inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/game
+          gh release download raldi18 --repo "$GITHUB_REPOSITORY" --pattern raldi_game.7z --dir /tmp/dl
+          7z x -y /tmp/dl/raldi_game.7z -o/tmp/game > /tmp/7z_game.log
+          find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' -printf '%s %p\n'
+      - name: Run C# decompile
+        run: |
+          BIN=$(find fork/src/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -type f -name Cpp2IL | head -1)
+          echo "BIN=$BIN"
+          chmod +x "$BIN"
+          "$BIN" --help | head -80 || true
+          GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
+          echo "GAME_DIR=$GAME_DIR"
+          mkdir -p out
+          timeout 2400 "$BIN" --game-path "$GAME_DIR" --output-as csharp_source --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
+          echo "FILES:"; find out -type f | head -40; find out -type f | wc -l
+          zip -q -r /tmp/raldi_csharp.zip out
+          ls -lh /tmp/raldi_csharp.zip
+      - name: Upload C# artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raldi18-csharp
+          path: /tmp/raldi_csharp.zip
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raldi18-csharp-log
+          path: cpp2il.log
+          retention-days: 7
+          if-no-files-found: ignore
