@@ -1,0 +1,88 @@
+name: Raldi 1.8 ISIL dump
+
+on:
+  push:
+    branches: [raldi18-build]
+    paths:
+      - .github/workflows/isil-raldi18.yml
+  workflow_dispatch:
+
+jobs:
+  isil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: helper
+      - name: Checkout Cpp2IL fork
+        uses: actions/checkout@v4
+        with:
+          repository: xAstroBoy/Cpp2IL
+          ref: main
+          path: fork
+      - name: Use nuget.org
+        run: |
+          cd fork
+          cat > nuget.config <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration><packageSources><clear /><add key="nuget" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
+          XML
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Patch ISIL output to game assemblies only
+        run: python3 helper/ci/patch_isil.py fork/Cpp2IL.Core/OutputFormats/IsilDumpOutputFormat.cs
+      - name: Build Cpp2IL for linux-x64
+        run: dotnet publish fork/Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 -r linux-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false /p:EnableCompressionInSingleFile=false
+      - name: Download Raldi 1.8 inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/dl /tmp/game
+          gh release download raldi18 --repo "$GITHUB_REPOSITORY" --pattern raldi_game.7z --dir /tmp/dl
+          7z x -y /tmp/dl/raldi_game.7z -o/tmp/game > /tmp/7z_game.log
+          tail -3 /tmp/7z_game.log
+      - name: Run Cpp2IL ISIL dump
+        run: |
+          BIN=$(find fork/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -name Cpp2IL -type f | head -1)
+          chmod +x "$BIN"
+          GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
+          echo "GAME_DIR=$GAME_DIR"
+          mkdir -p out
+          timeout 3600 "$BIN" --game-path "$GAME_DIR" --output-as isil --output-to "$PWD/out" --low-memory-mode 2>&1 | tee isil.log
+          du -sh out
+          find out -maxdepth 2 -type d | head -20
+          zip -q -r /tmp/raldi18_isil.zip out
+          ls -lh /tmp/raldi18_isil.zip
+      - name: Upload ISIL artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raldi18-isil
+          path: /tmp/raldi18_isil.zip
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raldi18-isil-log
+          path: isil.log
+          retention-days: 7
+          if-no-files-found: ignore
