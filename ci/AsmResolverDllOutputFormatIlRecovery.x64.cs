@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using AsmResolver.DotNet;
 using AsmResolver.DotNet.Code.Cil;
 using AsmResolver.DotNet.Signatures;
@@ -101,6 +102,8 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
         for (var i = 0; i < isil.Count; i++)
             indexOf[isil[i]] = i;
 
+        var trackStates = ComputeDataflow(ctx, isil, indexOf);
+
         var labels = new CilInstructionLabel[isil.Count];
         for (var i = 0; i < labels.Length; i++)
             labels[i] = new CilInstructionLabel();
@@ -109,6 +112,10 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
 
         for (var i = 0; i < isil.Count; i++)
         {
+            if (trackStates[i] != null)
+                ctx.RestoreTrackState(trackStates[i]!);
+            else
+                ctx.ClearTrackState();
             var nop = il.Add(CilOpCodes.Nop);
             labels[i].Instruction = nop;
             EmitInstruction(ctx, isil[i], indexOf, deferredBranches);
@@ -1111,6 +1118,427 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
         }
     }
 
+    private readonly record struct ValueTrack(TypeAnalysisContext? Type, TypeAnalysisContext? Meta,
+        TypeAnalysisContext? StaticBase, long Offset)
+    {
+        public static readonly ValueTrack Empty = default;
+    }
+
+    private sealed class TrackState
+    {
+        public Dictionary<string, TypeAnalysisContext?> Types = new();
+        public Dictionary<string, long> Offsets = new();
+        public Dictionary<string, TypeAnalysisContext> Metadata = new();
+        public Dictionary<string, TypeAnalysisContext> StaticBases = new();
+
+        public TrackState Clone()
+        {
+            var c = new TrackState();
+            foreach (var kv in Types) if (kv.Value != null) c.Types[kv.Key] = kv.Value;
+            foreach (var kv in Offsets) if (kv.Value != 0) c.Offsets[kv.Key] = kv.Value;
+            foreach (var kv in Metadata) c.Metadata[kv.Key] = kv.Value;
+            foreach (var kv in StaticBases) c.StaticBases[kv.Key] = kv.Value;
+            return c;
+        }
+
+        public TypeAnalysisContext? GetType(string name) => Types.TryGetValue(name, out var t) ? t : null;
+        public TypeAnalysisContext? GetMeta(string name) => Metadata.TryGetValue(name, out var t) ? t : null;
+        public TypeAnalysisContext? GetStaticBase(string name) => StaticBases.TryGetValue(name, out var t) ? t : null;
+        public long GetOffset(string name) => Offsets.TryGetValue(name, out var o) ? o : 0;
+        public ValueTrack GetTrack(string name) => new(GetType(name), GetMeta(name), GetStaticBase(name), GetOffset(name));
+
+        public void Clear(string name)
+        {
+            Types.Remove(name);
+            Offsets.Remove(name);
+            Metadata.Remove(name);
+            StaticBases.Remove(name);
+        }
+
+        public void SetType(string name, TypeAnalysisContext? type)
+        {
+            Types.Remove(name);
+            Offsets.Remove(name);
+            Metadata.Remove(name);
+            StaticBases.Remove(name);
+            if (type != null)
+                Types[name] = type;
+        }
+
+        public void SetMetadata(string name, TypeAnalysisContext type)
+        {
+            Types.Remove(name);
+            Offsets.Remove(name);
+            StaticBases.Remove(name);
+            Metadata[name] = type;
+        }
+
+        public void SetStaticBase(string name, TypeAnalysisContext type)
+        {
+            Types.Remove(name);
+            Offsets.Remove(name);
+            Metadata.Remove(name);
+            StaticBases[name] = type;
+        }
+
+        public void SetOffset(string name, long offset)
+        {
+            if (offset != 0)
+                Offsets[name] = offset;
+            else
+                Offsets.Remove(name);
+        }
+
+        public void SetTrack(string name, ValueTrack v)
+        {
+            Clear(name);
+            if (v.Meta != null)
+                SetMetadata(name, v.Meta);
+            else if (v.StaticBase != null)
+                SetStaticBase(name, v.StaticBase);
+            else
+            {
+                if (v.Type != null)
+                    Types[name] = v.Type;
+                if (v.Offset != 0)
+                    Offsets[name] = v.Offset;
+            }
+        }
+
+        public bool ContentEquals(TrackState other)
+        {
+            if (Types.Count != other.Types.Count || Offsets.Count != other.Offsets.Count
+                || Metadata.Count != other.Metadata.Count || StaticBases.Count != other.StaticBases.Count)
+                return false;
+            foreach (var kv in Types)
+                if (!other.Types.TryGetValue(kv.Key, out var ov) || !Equals(ov, kv.Value))
+                    return false;
+            foreach (var kv in Offsets)
+                if (!other.Offsets.TryGetValue(kv.Key, out var ov) || ov != kv.Value)
+                    return false;
+            foreach (var kv in Metadata)
+                if (!other.Metadata.TryGetValue(kv.Key, out var ov) || !Equals(ov, kv.Value))
+                    return false;
+            foreach (var kv in StaticBases)
+                if (!other.StaticBases.TryGetValue(kv.Key, out var ov) || !Equals(ov, kv.Value))
+                    return false;
+            return true;
+        }
+
+        public static TrackState Merge(TrackState a, TrackState b)
+        {
+            var m = new TrackState();
+            foreach (var key in new HashSet<string>(a.Types.Keys.Concat(b.Types.Keys)))
+                if (a.GetType(key) is { } at && b.GetType(key) is { } bt && Equals(at, bt))
+                    m.Types[key] = at;
+            foreach (var key in new HashSet<string>(a.Metadata.Keys.Concat(b.Metadata.Keys)))
+                if (a.GetMeta(key) is { } am && b.GetMeta(key) is { } bm && Equals(am, bm))
+                    m.Metadata[key] = am;
+            foreach (var key in new HashSet<string>(a.StaticBases.Keys.Concat(b.StaticBases.Keys)))
+                if (a.GetStaticBase(key) is { } asb && b.GetStaticBase(key) is { } bsb && Equals(asb, bsb))
+                    m.StaticBases[key] = asb;
+            foreach (var key in new HashSet<string>(a.Offsets.Keys.Concat(b.Offsets.Keys)))
+                if (a.Offsets.TryGetValue(key, out var ao) && b.Offsets.TryGetValue(key, out var bo) && ao == bo)
+                    m.Offsets[key] = ao;
+            return m;
+        }
+    }
+
+    private static int[] ComputeStackShifts(List<InstructionSetIndependentInstruction> isil)
+    {
+        var shifts = new int[isil.Count];
+        var shift = 0;
+        for (var i = 0; i < isil.Count; i++)
+        {
+            shifts[i] = shift;
+            if (isil[i].OpCode.Mnemonic == IsilMnemonic.ShiftStack && isil[i].Operands.Length > 0
+                && isil[i].Operands[0].Data is IsilImmediateOperand imm)
+            {
+                try { shift += (int)ToInt64(imm.Value); } catch { }
+            }
+        }
+        return shifts;
+    }
+
+    private TrackState?[] ComputeDataflow(EmitContext ctx, List<InstructionSetIndependentInstruction> isil,
+        Dictionary<InstructionSetIndependentInstruction, int> indexOf)
+    {
+        var n = isil.Count;
+        var shifts = ComputeStackShifts(isil);
+        var states = new TrackState?[n];
+        if (n == 0)
+            return states;
+
+        states[0] = ctx.SnapshotTrackState();
+        var queue = new Queue<int>();
+        var queued = new bool[n];
+        queue.Enqueue(0);
+        queued[0] = true;
+        var budget = Math.Max(2000, n * 80);
+        var steps = 0;
+        while (queue.Count > 0 && steps++ < budget)
+        {
+            var i = queue.Dequeue();
+            queued[i] = false;
+            var cur = states[i]!;
+            var next = TransferTrackState(ctx, cur, isil[i], shifts[i]);
+            foreach (var succ in GetTrackSuccessors(isil[i], i, n, indexOf))
+            {
+                if (states[succ] == null)
+                {
+                    states[succ] = next.Clone();
+                    if (!queued[succ]) { queue.Enqueue(succ); queued[succ] = true; }
+                }
+                else
+                {
+                    var merged = TrackState.Merge(states[succ]!, next);
+                    if (!merged.ContentEquals(states[succ]!))
+                    {
+                        states[succ] = merged;
+                        if (!queued[succ]) { queue.Enqueue(succ); queued[succ] = true; }
+                    }
+                }
+            }
+        }
+        return states;
+    }
+
+    private static IEnumerable<int> GetTrackSuccessors(InstructionSetIndependentInstruction instr, int i, int n,
+        Dictionary<InstructionSetIndependentInstruction, int> indexOf)
+    {
+        var m = instr.OpCode.Mnemonic;
+        if (m == IsilMnemonic.Return || m == IsilMnemonic.CallNoReturn || m == IsilMnemonic.Interrupt)
+            yield break;
+
+        bool conditional = m is IsilMnemonic.JumpIfEqual or IsilMnemonic.JumpIfNotEqual or IsilMnemonic.JumpIfGreater
+            or IsilMnemonic.JumpIfLess or IsilMnemonic.JumpIfGreaterOrEqual or IsilMnemonic.JumpIfLessOrEqual
+            or IsilMnemonic.JumpIfSign or IsilMnemonic.JumpIfNotSign;
+        if (m == IsilMnemonic.Goto || conditional)
+        {
+            if (instr.Operands.Length > 0 && instr.Operands[0].Data is InstructionSetIndependentInstruction target
+                && indexOf.TryGetValue(target, out var ti))
+                yield return ti;
+            if (conditional && i + 1 < n)
+                yield return i + 1;
+            yield break;
+        }
+        if (i + 1 < n)
+            yield return i + 1;
+    }
+
+    private static string TrackName(string name) => NormalizeRegister(name);
+
+    private static TypeAnalysisContext? ResolveInstanceFieldType(TypeAnalysisContext type, long offset)
+    {
+        try
+        {
+            var map = _fieldsByOffsetStatic.GetOrAdd(type, BuildOffsetMap);
+            return map.TryGetValue(offset, out var f) ? f.FieldType : null;
+        }
+        catch { return null; }
+    }
+
+    private static TypeAnalysisContext? ResolveStaticFieldType(TypeAnalysisContext type, long offset)
+    {
+        try
+        {
+            var map = _staticFieldsByOffsetStatic.GetOrAdd(type, BuildStaticOffsetMap);
+            return map.TryGetValue(offset, out var f) ? f.FieldType : null;
+        }
+        catch { return null; }
+    }
+
+    private static readonly ConcurrentDictionary<TypeAnalysisContext, Dictionary<long, FieldAnalysisContext>> _fieldsByOffsetStatic = new();
+    private static readonly ConcurrentDictionary<TypeAnalysisContext, Dictionary<long, FieldAnalysisContext>> _staticFieldsByOffsetStatic = new();
+
+    private static ValueTrack GetOperandTrack(EmitContext ctx, TrackState st, InstructionSetIndependentOperand op, int stackShift)
+    {
+        switch (op.Data)
+        {
+            case IsilRegisterOperand reg:
+                return st.GetTrack(TrackName(reg.RegisterName));
+            case IsilVectorRegisterElementOperand vec:
+                return st.GetTrack(TrackName(vec.RegisterName));
+            case IsilStackOperand stacked:
+                return st.GetTrack("stk_" + (stackShift + stacked.Offset));
+            case IsilTypeMetadataUsageOperand meta:
+                return new ValueTrack(null, meta.TypeAnalysisContext, null, 0);
+            case IsilMemoryOperand mem:
+            {
+                if (mem.Index == null && mem.Base?.Data is IsilRegisterOperand baseReg)
+                {
+                    var baseName = TrackName(baseReg.RegisterName);
+                    if (st.GetMeta(baseName) is { } metaType && mem.Addend == 0xB8)
+                        return new ValueTrack(null, null, metaType, 0);
+                    if (st.GetStaticBase(baseName) is { } staticType)
+                    {
+                        var ft = ResolveStaticFieldType(staticType, mem.Addend);
+                        if (ft != null) return new ValueTrack(ft, null, null, 0);
+                    }
+                    if (st.GetType(baseName) is { } baseType)
+                    {
+                        var ft = ResolveInstanceFieldType(baseType, mem.Addend + st.GetOffset(baseName));
+                        if (ft != null) return new ValueTrack(ft, null, null, 0);
+                    }
+                }
+                return ValueTrack.Empty;
+            }
+            default:
+                return ValueTrack.Empty;
+        }
+    }
+
+    private static void StoreOperandTrack(TrackState st, InstructionSetIndependentOperand dest, ValueTrack value, int stackShift)
+    {
+        switch (dest.Data)
+        {
+            case IsilRegisterOperand reg:
+                st.SetTrack(TrackName(reg.RegisterName), value);
+                break;
+            case IsilVectorRegisterElementOperand vec:
+                st.SetTrack(TrackName(vec.RegisterName), value);
+                break;
+            case IsilStackOperand stacked:
+                st.SetTrack("stk_" + (stackShift + stacked.Offset), value);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private TrackState TransferTrackState(EmitContext ctx, TrackState st, InstructionSetIndependentInstruction instr, int stackShift)
+    {
+        var ns = st.Clone();
+        var ops = instr.Operands;
+        switch (instr.OpCode.Mnemonic)
+        {
+            case IsilMnemonic.Move:
+                if (ops.Length == 2)
+                {
+                    if (ops[0].Data is IsilRegisterOperand metaDst && ops[1].Data is IsilTypeMetadataUsageOperand metaUsage)
+                    {
+                        ns.SetMetadata(TrackName(metaDst.RegisterName), metaUsage.TypeAnalysisContext);
+                        break;
+                    }
+                    if (ops[0].Data is IsilRegisterOperand staticDst && ops[1].Data is IsilMemoryOperand staticMem
+                        && staticMem.Index == null && staticMem.Addend == 0xB8
+                        && staticMem.Base?.Data is IsilRegisterOperand staticBaseReg
+                        && ns.GetMeta(TrackName(staticBaseReg.RegisterName)) is { } staticBaseType)
+                    {
+                        ns.SetStaticBase(TrackName(staticDst.RegisterName), staticBaseType);
+                        break;
+                    }
+                    var vt = GetOperandTrack(ctx, ns, ops[1], stackShift);
+                    if (ops[1].Data is IsilRegisterOperand srcReg && ops[0].Data is IsilRegisterOperand dstReg && vt.Type != null)
+                        vt = vt with { Offset = ns.GetOffset(TrackName(srcReg.RegisterName)) };
+                    StoreOperandTrack(ns, ops[0], vt, stackShift);
+                }
+                break;
+            case IsilMnemonic.LoadAddress:
+                if (ops.Length >= 1 && ops[0].Data is IsilRegisterOperand ld)
+                    ns.Clear(TrackName(ld.RegisterName));
+                break;
+            case IsilMnemonic.Add:
+            case IsilMnemonic.Subtract:
+                if (ops.Length == 3 && ops[0].Data is IsilRegisterOperand dstBin)
+                {
+                    var dstName = TrackName(dstBin.RegisterName);
+                    ValueTrack? tracked = null;
+                    if (ops[1].Data is IsilRegisterOperand srcReg && TrackName(srcReg.RegisterName) == dstName
+                        && ns.GetType(dstName) is { } srcType && ops[2].Data is IsilImmediateOperand imm)
+                    {
+                        var delta = ToInt64(imm.Value);
+                        if (instr.OpCode.Mnemonic == IsilMnemonic.Subtract) delta = -delta;
+                        tracked = new ValueTrack(srcType, null, null, ns.GetOffset(dstName) + delta);
+                    }
+                    if (tracked != null)
+                        ns.SetTrack(dstName, tracked.Value);
+                    else
+                        ns.Clear(dstName);
+                }
+                break;
+            case IsilMnemonic.Exchange:
+                if (ops.Length == 2 && ops[0].Data is IsilRegisterOperand exA && ops[1].Data is IsilRegisterOperand exB)
+                {
+                    var a = ns.GetTrack(TrackName(exA.RegisterName));
+                    var b = ns.GetTrack(TrackName(exB.RegisterName));
+                    ns.SetTrack(TrackName(exA.RegisterName), b);
+                    ns.SetTrack(TrackName(exB.RegisterName), a);
+                }
+                break;
+            case IsilMnemonic.Multiply:
+            case IsilMnemonic.Divide:
+            case IsilMnemonic.And:
+            case IsilMnemonic.Or:
+            case IsilMnemonic.Xor:
+            case IsilMnemonic.ShiftLeft:
+            case IsilMnemonic.ShiftRight:
+            case IsilMnemonic.Not:
+            case IsilMnemonic.Neg:
+                if (ops.Length >= 1 && ops[0].Data is IsilRegisterOperand unDst)
+                    ns.Clear(TrackName(unDst.RegisterName));
+                break;
+            case IsilMnemonic.Call:
+                TransferCallTrackState(ctx, ns, ops);
+                break;
+            default:
+                break;
+        }
+        return ns;
+    }
+
+    private void TransferCallTrackState(EmitContext ctx, TrackState ns, InstructionSetIndependentOperand[] ops)
+    {
+        if (ops.Length < 1)
+            return;
+        MethodAnalysisContext? targetCtx = null;
+        if (ops[0].Data is IsilMethodOperand mr)
+            targetCtx = mr.Method;
+        else if (ops[0].Data is IsilImmediateOperand imm)
+        {
+            if (imm.Value is string keyName)
+            {
+                if (keyName == "il2cpp_codegen_string_new_wrapper" || keyName == "il2cpp_string_new"
+                    || keyName == "il2cpp_vm_string_new" || keyName == "il2cpp_vm_string_newWrapper")
+                    ns.SetType("RAX", ctx.MethodContext.AppContext.SystemTypes.SystemStringType);
+                else if (keyName == "il2cpp_codegen_object_new" || keyName == "il2cpp_vm_object_new")
+                    ns.SetType("RAX", ctx.MethodContext.AppContext.SystemTypes.SystemObjectType);
+                return;
+            }
+            try
+            {
+                var addr = Convert.ToUInt64(imm.Value);
+                if (!ctx.MethodContext.AppContext.MethodsByAddress.TryGetValue(addr, out var atAddr) || atAddr.Count == 0)
+                    return;
+                targetCtx = atAddr[0];
+            }
+            catch { return; }
+        }
+        if (targetCtx == null)
+            return;
+        var targetDef = targetCtx.GetExtraData<MethodDefinition>("AsmResolverMethod");
+        if (targetDef?.Signature == null)
+            return;
+        switch (ClassifyReturn(targetDef.Signature.ReturnType))
+        {
+            case ReturnKind.Void:
+                break;
+            case ReturnKind.Int32:
+            case ReturnKind.Int64:
+                ns.Clear("RAX");
+                break;
+            case ReturnKind.Float:
+                ns.Clear("XMM0");
+                break;
+            default:
+                if (!targetCtx.ReturnType.IsValueType)
+                    ns.SetType("RAX", targetCtx.ReturnType);
+                else
+                    ns.SetType("RAX", targetCtx.ReturnType);
+                break;
+        }
+    }
+
     private sealed class EmitContext(ModuleDefinition module, CilMethodBody body, MethodDefinition method,
         MethodAnalysisContext methodContext, TypeSignature i64, AsmResolverDllOutputFormatIlRecovery owner)
     {
@@ -1167,6 +1595,36 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
             _regOffsets.Remove(name);
             _regMetadata.Remove(name);
             _regStaticBases[name] = type;
+        }
+
+        public TrackState SnapshotTrackState()
+        {
+            var s = new TrackState();
+            foreach (var kv in _regTypes) if (kv.Value != null) s.Types[kv.Key] = kv.Value;
+            foreach (var kv in _regOffsets) if (kv.Value != 0) s.Offsets[kv.Key] = kv.Value;
+            foreach (var kv in _regMetadata) s.Metadata[kv.Key] = kv.Value;
+            foreach (var kv in _regStaticBases) s.StaticBases[kv.Key] = kv.Value;
+            return s;
+        }
+
+        public void RestoreTrackState(TrackState s)
+        {
+            _regTypes.Clear();
+            _regOffsets.Clear();
+            _regMetadata.Clear();
+            _regStaticBases.Clear();
+            foreach (var kv in s.Types) _regTypes[kv.Key] = kv.Value;
+            foreach (var kv in s.Offsets) _regOffsets[kv.Key] = kv.Value;
+            foreach (var kv in s.Metadata) _regMetadata[kv.Key] = kv.Value;
+            foreach (var kv in s.StaticBases) _regStaticBases[kv.Key] = kv.Value;
+        }
+
+        public void ClearTrackState()
+        {
+            _regTypes.Clear();
+            _regOffsets.Clear();
+            _regMetadata.Clear();
+            _regStaticBases.Clear();
         }
         public long GetRegOffset(string name) => _regOffsets.TryGetValue(NormalizeRegister(name), out var o) ? o : 0;
         public void SetRegOffset(string name, long offset)
