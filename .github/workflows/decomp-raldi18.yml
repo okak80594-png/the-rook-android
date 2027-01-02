@@ -6,6 +6,7 @@ on:
     branches: [raldi18-build]
     paths:
       - .github/workflows/decomp-raldi18.yml
+      - ci/patch_cpp2il.py
 
 jobs:
   decomp:
@@ -26,6 +27,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq p7zip-full
+      - name: Checkout helper repo
+        uses: actions/checkout@v4
+        with:
+          path: repo
       - name: Checkout BetterCpp2IL
         uses: actions/checkout@v4
         with:
@@ -33,59 +38,7 @@ jobs:
           ref: master
           path: fork
       - name: Filter output to game assemblies only
-        run: |
-          python3 - <<'PY'
-          p='fork/src/Cpp2IL.Core/OutputFormats/CSharpSourceOutputFormat.cs'
-          s=open(p,encoding='utf-8-sig').read()
-          old1='''        var totalTypes = 0;
-        var totalAssemblies = context.Assemblies.Count;
-        foreach (var assembly in context.Assemblies)
-            totalTypes += assembly.TopLevelTypes.Count(t => t is not InjectedTypeAnalysisContext);'''
-          new1='''        var totalTypes = 0;
-        var totalAssemblies = context.Assemblies.Count;
-        foreach (var assembly in context.Assemblies)
-        {
-            if (assembly.CleanAssemblyName != "Assembly-CSharp" && assembly.CleanAssemblyName != "Assembly-CSharp-firstpass")
-                continue;
-            totalTypes += assembly.TopLevelTypes.Count(t => t is not InjectedTypeAnalysisContext);
-        }'''
-          assert old1 in s, 'count block not found'
-          s=s.replace(old1,new1,1)
-          old2='''        foreach (var assembly in context.Assemblies)
-        {
-            var asmPath = Path.Combine(outputRoot, assembly.CleanAssemblyName);
-            Directory.CreateDirectory(asmPath);'''
-          new2='''        foreach (var assembly in context.Assemblies)
-        {
-            if (assembly.CleanAssemblyName != "Assembly-CSharp" && assembly.CleanAssemblyName != "Assembly-CSharp-firstpass")
-                continue;
-            var asmPath = Path.Combine(outputRoot, assembly.CleanAssemblyName);
-            Directory.CreateDirectory(asmPath);'''
-          assert old2 in s, 'main loop not found'
-          s=s.replace(old2,new2,1)
-          old3='''        foreach (var assembly in context.Assemblies)
-        {
-            foreach (var type in assembly.TopLevelTypes)
-            {
-                if (type is InjectedTypeAnalysisContext)
-                    continue;
-
-                totalTypes++;'''
-          new3='''        foreach (var assembly in context.Assemblies)
-        {
-            if (assembly.CleanAssemblyName != "Assembly-CSharp" && assembly.CleanAssemblyName != "Assembly-CSharp-firstpass")
-                continue;
-            foreach (var type in assembly.TopLevelTypes)
-            {
-                if (type is InjectedTypeAnalysisContext)
-                    continue;
-
-                totalTypes++;'''
-          assert old3 in s, 'stats loop not found'
-          s=s.replace(old3,new3,1)
-          open(p,'w').write(s)
-          print('patched filter ok')
-          PY
+        run: python3 repo/ci/patch_cpp2il.py fork/src/Cpp2IL.Core/OutputFormats/CSharpSourceOutputFormat.cs
       - name: Use nuget.org
         run: |
           cd fork
