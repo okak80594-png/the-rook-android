@@ -1,4 +1,4 @@
-name: Raldi 1.8 C# decompile
+name: Raldi 1.8 C# decompile filtered
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
 jobs:
   decomp:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.3.1
@@ -32,6 +32,60 @@ jobs:
           repository: smartfish67png/BetterCpp2IL
           ref: master
           path: fork
+      - name: Filter output to game assemblies only
+        run: |
+          python3 - <<'PY'
+          p='fork/src/Cpp2IL.Core/OutputFormats/CSharpSourceOutputFormat.cs'
+          s=open(p,encoding='utf-8-sig').read()
+          old1='''        var totalTypes = 0;
+        var totalAssemblies = context.Assemblies.Count;
+        foreach (var assembly in context.Assemblies)
+            totalTypes += assembly.TopLevelTypes.Count(t => t is not InjectedTypeAnalysisContext);'''
+          new1='''        var totalTypes = 0;
+        var totalAssemblies = context.Assemblies.Count;
+        foreach (var assembly in context.Assemblies)
+        {
+            if (assembly.CleanAssemblyName != "Assembly-CSharp" && assembly.CleanAssemblyName != "Assembly-CSharp-firstpass")
+                continue;
+            totalTypes += assembly.TopLevelTypes.Count(t => t is not InjectedTypeAnalysisContext);
+        }'''
+          assert old1 in s, 'count block not found'
+          s=s.replace(old1,new1,1)
+          old2='''        foreach (var assembly in context.Assemblies)
+        {
+            var asmPath = Path.Combine(outputRoot, assembly.CleanAssemblyName);
+            Directory.CreateDirectory(asmPath);'''
+          new2='''        foreach (var assembly in context.Assemblies)
+        {
+            if (assembly.CleanAssemblyName != "Assembly-CSharp" && assembly.CleanAssemblyName != "Assembly-CSharp-firstpass")
+                continue;
+            var asmPath = Path.Combine(outputRoot, assembly.CleanAssemblyName);
+            Directory.CreateDirectory(asmPath);'''
+          assert old2 in s, 'main loop not found'
+          s=s.replace(old2,new2,1)
+          old3='''        foreach (var assembly in context.Assemblies)
+        {
+            foreach (var type in assembly.TopLevelTypes)
+            {
+                if (type is InjectedTypeAnalysisContext)
+                    continue;
+
+                totalTypes++;'''
+          new3='''        foreach (var assembly in context.Assemblies)
+        {
+            if (assembly.CleanAssemblyName != "Assembly-CSharp" && assembly.CleanAssemblyName != "Assembly-CSharp-firstpass")
+                continue;
+            foreach (var type in assembly.TopLevelTypes)
+            {
+                if (type is InjectedTypeAnalysisContext)
+                    continue;
+
+                totalTypes++;'''
+          assert old3 in s, 'stats loop not found'
+          s=s.replace(old3,new3,1)
+          open(p,'w').write(s)
+          print('patched filter ok')
+          PY
       - name: Use nuget.org
         run: |
           cd fork
@@ -57,11 +111,10 @@ jobs:
           BIN=$(find fork/src/Cpp2IL/bin/Release/net10.0/linux-x64/publish -maxdepth 1 -type f -name Cpp2IL | head -1)
           echo "BIN=$BIN"
           chmod +x "$BIN"
-          "$BIN" --help | head -80 || true
           GAME_DIR=$(dirname "$(find /tmp/game -maxdepth 5 -name 'GameAssembly.dll' | head -1)")
           echo "GAME_DIR=$GAME_DIR"
           mkdir -p out
-          timeout 2400 "$BIN" --game-path "$GAME_DIR" --output-as csharp_source --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
+          timeout 2700 "$BIN" --game-path "$GAME_DIR" --output-as csharp_source --output-to "$PWD/out" --low-memory-mode 2>&1 | tee cpp2il.log
           echo "FILES:"; find out -type f | head -40; find out -type f | wc -l
           zip -q -r /tmp/raldi_csharp.zip out
           ls -lh /tmp/raldi_csharp.zip
@@ -69,7 +122,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: raldi18-csharp
+          name: raldi18-csharp-filtered
           path: /tmp/raldi_csharp.zip
           retention-days: 14
           if-no-files-found: warn
@@ -77,7 +130,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: raldi18-csharp-log
+          name: raldi18-csharp-filtered-log
           path: cpp2il.log
           retention-days: 7
           if-no-files-found: ignore
