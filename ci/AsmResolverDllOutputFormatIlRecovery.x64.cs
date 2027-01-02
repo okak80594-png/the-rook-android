@@ -35,6 +35,7 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
 
     // offset -> instance field, per type (includes inherited fields). Shared across worker threads.
     private readonly ConcurrentDictionary<TypeAnalysisContext, Dictionary<long, FieldAnalysisContext>> _fieldsByOffset = new();
+    private readonly ConcurrentDictionary<TypeAnalysisContext, Dictionary<long, FieldAnalysisContext>> _staticFieldsByOffset = new();
 
     protected override void FillMethodBody(MethodDefinition methodDefinition, MethodAnalysisContext methodContext)
     {
@@ -212,6 +213,28 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
                 // ISIL Move is (dest, src) - operand[0] is the destination, operand[1] is the source.
                 if (ops.Length == 2)
                 {
+                    // mov rax, typeof(T) - keep the type token so the following il2cpp static_fields
+                    // lookup and static field accesses can be resolved to real ldsfld/stsfld instructions.
+                    if (ops[0].Data is IsilRegisterOperand metaDst && ops[1].Data is IsilTypeMetadataUsageOperand metaUsage)
+                    {
+                        il.Add(CilOpCodes.Ldc_I8, 0L);
+                        il.Add(CilOpCodes.Stloc, ctx.GetRegister(metaDst.RegisterName));
+                        ctx.SetRegMetadata(metaDst.RegisterName, metaUsage.TypeAnalysisContext);
+                        break;
+                    }
+
+                    // mov rcx, [rax+0xB8] - il2cpp static_fields pointer for typeof(T).
+                    if (ops[0].Data is IsilRegisterOperand staticDst && ops[1].Data is IsilMemoryOperand staticMem
+                        && staticMem.Index == null && staticMem.Addend == 0xB8
+                        && staticMem.Base?.Data is IsilRegisterOperand staticBaseReg
+                        && ctx.GetRegMetadata(staticBaseReg.RegisterName) is { } staticBaseType)
+                    {
+                        il.Add(CilOpCodes.Ldc_I8, 0L);
+                        il.Add(CilOpCodes.Stloc, ctx.GetRegister(staticDst.RegisterName));
+                        ctx.SetRegStaticBase(staticDst.RegisterName, staticBaseType);
+                        break;
+                    }
+
                     var ts = EmitLoad(ctx, ops[1]);
                     EmitStoreResult(ctx, ops[0], ts);
                     if (ts != null && ops[0].Data is IsilRegisterOperand dstMove && ops[1].Data is IsilRegisterOperand srcMove)
@@ -272,10 +295,22 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
             case IsilMnemonic.Compare:
                 if (ops.Length == 2)
                 {
-                    EmitLoad(ctx, ops[0]);
-                    il.Add(CilOpCodes.Stloc, ctx.GetCmpA());
-                    EmitLoad(ctx, ops[1]);
-                    il.Add(CilOpCodes.Stloc, ctx.GetCmpB());
+                    if (IsRuntimeMetadataCheck(ctx, ops[0]) || IsRuntimeMetadataCheck(ctx, ops[1]))
+                    {
+                        // Class-init / metadata guard check ([typeof(T)+0xE0] or an absolute runtime flag):
+                        // not part of the game logic; neutralise it so it doesn't become pointer noise.
+                        il.Add(CilOpCodes.Ldc_I8, 0L);
+                        il.Add(CilOpCodes.Stloc, ctx.GetCmpA());
+                        il.Add(CilOpCodes.Ldc_I8, 0L);
+                        il.Add(CilOpCodes.Stloc, ctx.GetCmpB());
+                    }
+                    else
+                    {
+                        EmitLoad(ctx, ops[0]);
+                        il.Add(CilOpCodes.Stloc, ctx.GetCmpA());
+                        EmitLoad(ctx, ops[1]);
+                        il.Add(CilOpCodes.Stloc, ctx.GetCmpB());
+                    }
                 }
                 break;
 
@@ -404,27 +439,56 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
         }
     }
 
+    private static bool IsRuntimeMetadataCheck(EmitContext ctx, InstructionSetIndependentOperand op)
+    {
+        if (op.Data is not IsilMemoryOperand mem || mem.Index != null)
+            return false;
+        if (mem.Base == null)
+            return true; // absolute metadata/class-init guard global
+        if (mem.Addend != 0xE0 || mem.Base.Value.Data is not IsilRegisterOperand br)
+            return false;
+        return ctx.GetRegMetadata(br.RegisterName) != null;
+    }
+
     private void EmitCall(EmitContext ctx, InstructionSetIndependentOperand[] ops)
     {
         var il = ctx.Body.Instructions;
 
-        if (ops.Length < 1 || ops[0].Data is not IsilImmediateOperand immediate)
+        if (ops.Length < 1)
             return;
 
-        ulong targetAddr;
-        try
+        MethodAnalysisContext? targetCtx = null;
+
+        if (ops[0].Data is IsilMethodOperand methodRef)
         {
-            targetAddr = Convert.ToUInt64(immediate.Value);
+            targetCtx = methodRef.Method;
         }
-        catch
+        else if (ops[0].Data is IsilImmediateOperand immediate)
         {
+            if (immediate.Value is string keyName)
+            {
+                EmitKeyFunctionCall(ctx, keyName, ops);
+                return;
+            }
+
+            ulong targetAddr;
+            try
+            {
+                targetAddr = Convert.ToUInt64(immediate.Value);
+            }
+            catch
+            {
+                return;
+            }
+
+            if (!ctx.MethodContext.AppContext.MethodsByAddress.TryGetValue(targetAddr, out var atAddr) || atAddr.Count == 0)
+                return; // unresolved runtime helper / indirect call
+            targetCtx = atAddr[0];
+        }
+
+        if (targetCtx == null)
             return;
-        }
 
-        if (!ctx.MethodContext.AppContext.MethodsByAddress.TryGetValue(targetAddr, out var atAddr) || atAddr.Count == 0)
-            return; // unresolved (il2cpp api thunk, indirect, etc.) - leave as nop
-
-        var targetCtx = atAddr[0];
         var targetDef = targetCtx.GetExtraData<MethodDefinition>("AsmResolverMethod");
         if (targetDef?.Signature == null)
             return;
@@ -439,32 +503,28 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
             return;
         }
 
-        var argCount = targetDef.Signature.GetTotalParameterCount();
+        var isInstance = !targetDef.IsStatic;
+        var explicitParams = targetDef.Signature.ParameterTypes.Count;
 
-        for (var i = 0; i < argCount; i++)
+        if (isInstance)
         {
-            var operandIndex = i + 1;
-            if (operandIndex < ops.Length)
-            {
-                if (ops[operandIndex].Data is IsilStackOperand st)
-                {
-                    // X64CallingConventionResolver emits bare stack:N placeholders for args 5+; the
-                    // caller writes them at [rsp+0x20+N] before the call.
-                    var slot = StackSlotKey(ctx, 0x20 + st.Offset);
-                    il.Add(CilOpCodes.Ldloc, ctx.GetRegister(slot));
-                }
-                else
-                {
-                    EmitLoad(ctx, ops[operandIndex]);
-                }
-            }
+            if (ops.Length > 1)
+                EmitCallOperand(ctx, ops[1]);
             else
-            {
-                il.Add(CilOpCodes.Ldc_I8, 0L);
-            }
+                il.Add(CilOpCodes.Ldnull);
         }
 
-        il.Add(targetDef.IsStatic ? CilOpCodes.Call : CilOpCodes.Callvirt, imported);
+        var argStart = isInstance ? 2 : 1;
+        for (var i = 0; i < explicitParams; i++)
+        {
+            var operandIndex = argStart + i;
+            if (operandIndex < ops.Length)
+                EmitCallOperand(ctx, ops[operandIndex]);
+            else
+                il.Add(CilOpCodes.Ldc_I8, 0L);
+        }
+
+        il.Add(isInstance ? CilOpCodes.Callvirt : CilOpCodes.Call, imported);
 
         var retType = targetDef.Signature.ReturnType;
         switch (ClassifyReturn(retType))
@@ -488,11 +548,53 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
                     il.Add(CilOpCodes.Ldc_I8, 0L);
                 }
                 il.Add(CilOpCodes.Stloc, ctx.GetRegister("RAX"));
-                // RAX now holds the reference return; track its type so following field
-                // accesses on it can still resolve.
+                // Track the returned reference type so field accesses and calls on it resolve.
                 ctx.SetRegType("RAX", targetCtx.ReturnType);
                 break;
         }
+    }
+
+    private void EmitCallOperand(EmitContext ctx, InstructionSetIndependentOperand op)
+    {
+        var il = ctx.Body.Instructions;
+        if (op.Data is IsilStackOperand stacked)
+        {
+            // X64CallingConventionResolver uses stack offsets relative to the first outgoing stack arg,
+            // which lives at [rsp+0x20] on Windows x64.
+            il.Add(CilOpCodes.Ldloc, ctx.GetRegister(StackSlotKey(ctx, 0x20 + stacked.Offset)));
+            return;
+        }
+        EmitLoad(ctx, op);
+    }
+
+    private void EmitKeyFunctionCall(EmitContext ctx, string keyName, InstructionSetIndependentOperand[] ops)
+    {
+        var il = ctx.Body.Instructions;
+
+        if (keyName == "il2cpp_codegen_string_new_wrapper" || keyName == "il2cpp_string_new"
+            || keyName == "il2cpp_vm_string_new" || keyName == "il2cpp_vm_string_newWrapper")
+        {
+            if (ops.Length > 1)
+                EmitLoad(ctx, ops[1]);
+            else
+                il.Add(CilOpCodes.Ldnull);
+            il.Add(CilOpCodes.Stloc, ctx.GetRegister("RAX"));
+            ctx.SetRegType("RAX", ctx.MethodContext.AppContext.SystemTypes.SystemStringType);
+            return;
+        }
+
+        if (keyName == "il2cpp_codegen_object_new" || keyName == "il2cpp_vm_object_new")
+        {
+            // Without the runtime's TypeInfo argument we can still keep the result typed as object;
+            // the following constructor call gets a real receiver instead of a stale register.
+            il.Add(CilOpCodes.Ldnull);
+            il.Add(CilOpCodes.Stloc, ctx.GetRegister("RAX"));
+            ctx.SetRegType("RAX", ctx.MethodContext.AppContext.SystemTypes.SystemObjectType);
+            return;
+        }
+
+        // Metadata init, class init, boxing/unboxing and exception helpers are runtime plumbing;
+        // skipping them keeps the recovered method bodies readable.
     }
 
     // ----- operand load/store helpers -----
@@ -512,6 +614,9 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
             case IsilImmediateOperand imm:
                 il.Add(CilOpCodes.Ldc_I8, ToInt64(imm.Value));
                 return null;
+            case IsilTypeMetadataUsageOperand typeUsage:
+                il.Add(CilOpCodes.Ldc_I8, 0L);
+                return typeUsage.TypeAnalysisContext;
             case IsilStackOperand stack:
             {
                 var slot = StackSlotKey(ctx, stack.Offset);
@@ -535,6 +640,15 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
         {
             il.Add(CilOpCodes.Ldloc, ctx.GetRegister(slot));
             return ctx.GetRegType(slot);
+        }
+
+        // Static field access: [static_fields_ptr + offset] where the pointer came from [typeof(T)+0xB8].
+        if (mem.Index == null && mem.Base?.Data is IsilRegisterOperand staticBase
+            && ctx.GetRegStaticBase(staticBase.RegisterName) is { } staticType
+            && TryResolveStaticField(ctx, staticType, mem.Addend, out var staticField, out var staticImported))
+        {
+            il.Add(CilOpCodes.Ldsfld, staticImported);
+            return staticField.FieldType;
         }
 
         // Instance field access ([obj + offset]) where the base register's type is known.
@@ -587,6 +701,12 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
             }
             case IsilMemoryOperand mem:
             {
+                if (mem.Base == null && mem.Index == null)
+                {
+                    // Absolute store into an il2cpp runtime init/class-init guard global. Not game state.
+                    il.Add(CilOpCodes.Pop);
+                    break;
+                }
                 var t = ctx.GetScratch();
                 il.Add(CilOpCodes.Stloc, t);
                 if (TryGetStackSlot(ctx, mem, out var slot))
@@ -594,6 +714,13 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
                     il.Add(CilOpCodes.Ldloc, t);
                     il.Add(CilOpCodes.Stloc, ctx.GetRegister(slot));
                     ctx.SetRegType(slot, valueType);
+                }
+                else if (mem.Index == null && mem.Base?.Data is IsilRegisterOperand staticBase
+                    && ctx.GetRegStaticBase(staticBase.RegisterName) is { } staticType
+                    && TryResolveStaticField(ctx, staticType, mem.Addend, out _, out var staticImported))
+                {
+                    il.Add(CilOpCodes.Ldloc, t);
+                    il.Add(CilOpCodes.Stsfld, staticImported);
                 }
                 else if (TryResolveField(ctx, mem, out _, out var imported))
                 {
@@ -689,6 +816,53 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
         }
 
         return true;
+    }
+
+    private bool TryResolveStaticField(EmitContext ctx, TypeAnalysisContext type, long offset,
+        out FieldAnalysisContext field, out IFieldDescriptor imported)
+    {
+        field = null!;
+        imported = null!;
+
+        var map = _staticFieldsByOffset.GetOrAdd(type, BuildStaticOffsetMap);
+        if (!map.TryGetValue(offset, out field))
+            return false;
+
+        var fieldDef = field.GetExtraData<FieldDefinition>("AsmResolverField");
+        if (fieldDef == null)
+            return false;
+
+        try
+        {
+            imported = ctx.Module.DefaultImporter.ImportField(fieldDef);
+        }
+        catch
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static Dictionary<long, FieldAnalysisContext> BuildStaticOffsetMap(TypeAnalysisContext type)
+    {
+        var map = new Dictionary<long, FieldAnalysisContext>();
+        foreach (var f in type.Fields)
+        {
+            if (!f.IsStatic)
+                continue;
+            try
+            {
+                var off = (long)f.Offset;
+                if (!map.ContainsKey(off))
+                    map[off] = f;
+            }
+            catch
+            {
+                // GetFieldOffsetFromIndex can throw for odd generic/static fields; skip them.
+            }
+        }
+        return map;
     }
 
     private static Dictionary<long, FieldAnalysisContext> BuildOffsetMap(TypeAnalysisContext type)
@@ -950,6 +1124,8 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
         public int StackShift;
         private readonly Dictionary<string, TypeAnalysisContext?> _regTypes = new();
         private readonly Dictionary<string, long> _regOffsets = new();
+        private readonly Dictionary<string, TypeAnalysisContext> _regMetadata = new();
+        private readonly Dictionary<string, TypeAnalysisContext> _regStaticBases = new();
         private CilLocalVariable? _cmpA;
         private CilLocalVariable? _cmpB;
         private CilLocalVariable? _scratch;
@@ -971,6 +1147,26 @@ public class AsmResolverDllOutputFormatIlRecovery : AsmResolverDllOutputFormat
             name = NormalizeRegister(name);
             _regTypes[name] = type;
             _regOffsets.Remove(name);
+            _regMetadata.Remove(name);
+            _regStaticBases.Remove(name);
+        }
+        public TypeAnalysisContext? GetRegMetadata(string name) => _regMetadata.TryGetValue(NormalizeRegister(name), out var t) ? t : null;
+        public TypeAnalysisContext? GetRegStaticBase(string name) => _regStaticBases.TryGetValue(NormalizeRegister(name), out var t) ? t : null;
+        public void SetRegMetadata(string name, TypeAnalysisContext type)
+        {
+            name = NormalizeRegister(name);
+            _regTypes[name] = null;
+            _regOffsets.Remove(name);
+            _regStaticBases.Remove(name);
+            _regMetadata[name] = type;
+        }
+        public void SetRegStaticBase(string name, TypeAnalysisContext type)
+        {
+            name = NormalizeRegister(name);
+            _regTypes[name] = null;
+            _regOffsets.Remove(name);
+            _regMetadata.Remove(name);
+            _regStaticBases[name] = type;
         }
         public long GetRegOffset(string name) => _regOffsets.TryGetValue(NormalizeRegister(name), out var o) ? o : 0;
         public void SetRegOffset(string name, long offset)
